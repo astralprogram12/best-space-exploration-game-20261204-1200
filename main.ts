@@ -17,9 +17,15 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // Determinism protocol: clean the output directory first, so a stale file from an earlier run
-// can never leak into this entry. Then recreate it and copy. No timestamps, no random names,
-// no clocks anywhere in this file.
-rmSync(out, { recursive: true, force: true });
+// can never leak into this entry. Clear only the directory's CONTENTS, never the directory
+// itself — in the grader's sandbox /output is a root-owned mount the program cannot
+// remove/rename/chmod, so rmSync(out) throws and the program exits 1. Then recreate it and
+// copy. No timestamps, no random names, no clocks anywhere in this file.
+if (existsSync(out)) {
+  for (const e of readdirSync(out)) {
+    rmSync(join(out, e), { recursive: true, force: true });
+  }
+}
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
