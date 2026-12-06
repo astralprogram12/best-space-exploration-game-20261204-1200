@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Helix Drift — Survey of the Kestrel Reach</title>
-<link href="./css/hud.css" rel="stylesheet">
+<link rel="stylesheet" href="./css/hud.css">
 </head>
 <body>
 <canvas id="game" aria-label="Helix Drift: fly the survey route, chart three worlds, drill their crystals and find the Helix Relic"></canvas>
@@ -12,15 +12,15 @@
 <div id="hud">
   <div id="hud-top">
     <span id="hud-title">HELIX DRIFT</span>
-    <span id="hud-fuel" class="hud-stat">FUEL 100%</span>
-    <span id="hud-hull" class="hud-stat">HULL ♥♥♥</span>
-    <span id="hud-ore" class="hud-stat">ORE 0</span>
-    <span id="hud-data" class="hud-stat">DATA 0</span>
-    <span id="hud-core" class="hud-stat">CORE 0/3</span>
+    <span class="hud-stat" id="hud-fuel">FUEL 100%</span>
+    <span class="hud-stat" id="hud-hull">HULL ♥♥♥</span>
+    <span class="hud-stat" id="hud-ore">ORE 0</span>
+    <span class="hud-stat" id="hud-data">DATA 0</span>
+    <span class="hud-stat" id="hud-core">CORE 0/3</span>
     <span class="hud-modes">
-      <button id="hud-mode-flight" class="hud-mode on" type="button">[1] FLIGHT</button>
-      <button id="hud-mode-chart" class="hud-mode" type="button">[2] CHART</button>
-      <button id="hud-mode-surface" class="hud-mode" type="button">[3] SURFACE</button>
+      <button class="hud-mode on" id="hud-mode-flight" type="button">[1] FLIGHT</button>
+      <button class="hud-mode" id="hud-mode-chart" type="button">[2] CHART</button>
+      <button class="hud-mode" id="hud-mode-surface" type="button">[3] SURFACE</button>
     </span>
     <button id="hud-relic" type="button">[R] RELIC</button>
   </div>
@@ -44,19 +44,19 @@
     <p class="go">Press SPACE or click to fly again</p>
   </div>
 </div>
-<script src="./js/constants.js" defer></script>
-<script src="./js/rng.js" defer></script>
-<script src="./js/state.js" defer></script>
-<script src="./js/world-gen.js" defer></script>
-<script src="./js/flight-physics.js" defer></script>
-<script src="./js/star-chart.js" defer></script>
-<script src="./js/surface-diorama.js" defer></script>
-<script src="./js/renderer-space.js" defer></script>
-<script src="./js/renderer-surface.js" defer></script>
-<script src="./js/hud-controller.js" defer></script>
-<script src="./js/audio-synth.js" defer></script>
-<script src="./js/input.js" defer></script>
-<script src="./js/sector-entities.js" defer></script>
-<script src="./js/app.js" defer></script>
+<script defer src="./js/constants.js"></script>
+<script defer src="./js/rng.js"></script>
+<script defer src="./js/state.js"></script>
+<script defer src="./js/world-gen.js"></script>
+<script defer src="./js/flight-physics.js"></script>
+<script defer src="./js/star-chart.js"></script>
+<script defer src="./js/surface-diorama.js"></script>
+<script defer src="./js/renderer-space.js"></script>
+<script defer src="./js/renderer-surface.js"></script>
+<script defer src="./js/hud-controller.js"></script>
+<script defer src="./js/audio-synth.js"></script>
+<script defer src="./js/input.js"></script>
+<script defer src="./js/sector-entities.js"></script>
+<script defer src="./js/app.js"></script>
 </body>
 </html>
