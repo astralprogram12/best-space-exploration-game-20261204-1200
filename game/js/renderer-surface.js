@@ -1,584 +1,571 @@
-// Surface rendering: the planetary cutaway — atmospheric sky, layered spline strata,
-// the three drill nodes, the rover with its drill beam and sparks, and the geysers.
-// Paints the rig's state.
+// Surface rendering: the planetary cutaway — atmospheric sky, layered spline strata, the
+// three drill nodes, the rover with its drill beam and sparks, and the geysers. Paints the
+// rig's state.
 
-/** One aurora band: a translucent sine ribbon across the sky. Fixed phase, so every
- *  render is identical. */
-function paintAurora(ctx, baseY, amp, color, phase, width) {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let x = 0; x <= PLAYFIELD.width; x += 16) {
-    const y = baseY + Math.sin(x * 0.008 + phase) * amp;
-    if (x === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+/** One aurora band: a translucent sine ribbon across the sky. Fixed phase, so every render
+ *  is identical. */
+function drawAuroraBand(c, y0, sway, tint, shift, weight) {
+  c.save();
+  c.strokeStyle = tint;
+  c.lineWidth = weight;
+  c.lineCap = 'round';
+  c.beginPath();
+  for (let px = 0; px <= FIELD.width; px += 16) {
+    const py = y0 + Math.sin(px * 0.008 + shift) * sway;
+    if (px === 0) c.moveTo(px, py);
+    else c.lineTo(px, py);
   }
-  ctx.stroke();
-  ctx.restore();
+  c.stroke();
+  c.restore();
 }
 
 /** Distant glacier spires: dark silhouetted peaks rising from behind the terrain ridge. */
-function paintSpires(ctx, spireColor) {
+function drawGlacierSpires(c, tint) {
   const peaks = [
     { x: 90, tip: 190, w: 84 },
     { x: 168, tip: 222, w: 64 },
     { x: 920, tip: 200, w: 78 },
     { x: 1150, tip: 178, w: 92 },
   ];
-  ctx.fillStyle = spireColor;
-  for (const s of peaks) {
-    ctx.beginPath();
-    ctx.moveTo(s.x - s.w / 2, 350);
-    ctx.lineTo(s.x, s.tip);
-    ctx.lineTo(s.x + s.w / 2, 350);
-    ctx.closePath();
-    ctx.fill();
+  c.fillStyle = tint;
+  for (const peak of peaks) {
+    c.beginPath();
+    c.moveTo(peak.x - peak.w / 2, 350);
+    c.lineTo(peak.x, peak.tip);
+    c.lineTo(peak.x + peak.w / 2, 350);
+    c.closePath();
+    c.fill();
   }
 }
 
 /** The ringed giant in the upper sky: a clean planetary body, fully inside the frame.
- *  Colours come from the world's strata (pale ice giant on Velmira, warm amber giant
- *  on Orrok). */
-function paintGiant(ctx, strata) {
+ *  Colours come from the world's strata (pale ice giant on Velmira, warm amber giant on Orrok). */
+function drawSkyGiant(c, strata) {
   const x = 880;
   const y = 84;
   const r = 32;
-  const grad = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, 2, x, y, r + 4);
-  grad.addColorStop(0, strata.giant[0]);
-  grad.addColorStop(0.55, strata.giant[1]);
-  grad.addColorStop(1, strata.giant[2]);
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = strata.giantRing;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(x, y, r + 20, 9, -0.3, 0, Math.PI * 2);
-  ctx.stroke();
+  const shade = c.createRadialGradient(x - r * 0.4, y - r * 0.45, 2, x, y, r + 4);
+  shade.addColorStop(0, strata.giant[0]);
+  shade.addColorStop(0.55, strata.giant[1]);
+  shade.addColorStop(1, strata.giant[2]);
+  c.fillStyle = shade;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fill();
+  c.strokeStyle = strata.giantRing;
+  c.lineWidth = 3;
+  c.beginPath();
+  c.ellipse(x, y, r + 20, 9, -0.3, 0, Math.PI * 2);
+  c.stroke();
 }
 
 /** Distant volcanic ridges: jagged dark silhouettes with glowing ember craters, for the
  *  Orrok diorama. Fixed positions, so every render is identical. */
-function paintRidges(ctx, ridgeColor) {
-  const ridges = [
+function drawVolcanicRidges(c, tint) {
+  const peaks = [
     { x: 80, tip: 210, w: 150 },
     { x: 220, tip: 250, w: 110 },
     { x: 980, tip: 220, w: 140 },
     { x: 1140, tip: 190, w: 120 },
   ];
-  ctx.fillStyle = ridgeColor;
-  for (const s of ridges) {
-    ctx.beginPath();
-    ctx.moveTo(s.x - s.w / 2, 350);
-    ctx.lineTo(s.x - s.w * 0.2, s.tip + 26);
-    ctx.lineTo(s.x, s.tip);
-    ctx.lineTo(s.x + s.w * 0.25, s.tip + 30);
-    ctx.lineTo(s.x + s.w / 2, 350);
-    ctx.closePath();
-    ctx.fill();
+  c.fillStyle = tint;
+  for (const peak of peaks) {
+    c.beginPath();
+    c.moveTo(peak.x - peak.w / 2, 350);
+    c.lineTo(peak.x - peak.w * 0.2, peak.tip + 26);
+    c.lineTo(peak.x, peak.tip);
+    c.lineTo(peak.x + peak.w * 0.25, peak.tip + 30);
+    c.lineTo(peak.x + peak.w / 2, 350);
+    c.closePath();
+    c.fill();
   }
   // Glowing ember craters on the two tallest ridges.
-  ctx.fillStyle = 'rgba(255,140,66,0.9)';
-  ctx.beginPath();
-  ctx.arc(80, 214, 4, 0, Math.PI * 2);
-  ctx.arc(1140, 194, 4, 0, Math.PI * 2);
-  ctx.fill();
+  c.fillStyle = 'rgba(255,140,66,0.9)';
+  c.beginPath();
+  c.arc(80, 214, 4, 0, Math.PI * 2);
+  c.arc(1140, 194, 4, 0, Math.PI * 2);
+  c.fill();
 }
 
-/** The hero lander: the ship the crew arrived in, parked on the left basalt ridge.
- *  Rendered ~1.6x larger in the crisp pale-white/orange hull colours of the space
- *  ship (the same hull, so the space → surface scale link reads at thumbnail size),
- *  with angled landing legs anchored cleanly on the ridge and a bright cyan-white
- *  cockpit/beacon pip. Spans x ≈ 60–130, clear of Node 1 (x ~190–250) and of the
- *  rover's drilling position. */
-function paintLander(ctx, profile) {
-  const x = 95;
-  const y = profile.height(x);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1.6, 1.6);
+/** The hero lander: the ship the crew arrived in, parked on the left basalt ridge. Rendered
+ *  ~1.6x larger in the crisp pale-white/orange hull colours of the space ship (the same hull,
+ *  so the space → surface scale link reads at thumbnail size), with angled landing legs
+ *  anchored cleanly on the ridge and a bright cyan-white cockpit/beacon pip. Spans x ≈ 60–130,
+ *  clear of Node 1 (x ~190–250) and of the rover's drilling position. */
+function drawLander(c, profile) {
+  const lx = 95;
+  const ly = profile.heightAt(lx);
+  c.save();
+  c.translate(lx, ly);
+  c.scale(1.6, 1.6);
   // Angled landing legs anchored on the ridge (mid-tone so they read against the basalt).
-  ctx.strokeStyle = '#6b5a3a';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-14, -8);
-  ctx.lineTo(-30, 2);
-  ctx.moveTo(14, -8);
-  ctx.lineTo(30, 2);
-  ctx.stroke();
+  c.strokeStyle = '#6B5A3A';
+  c.lineWidth = 4;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-14, -8);
+  c.lineTo(-30, 2);
+  c.moveTo(14, -8);
+  c.lineTo(30, 2);
+  c.stroke();
   // Pale-white hull with an orange stripe (the ship's colours).
-  ctx.fillStyle = COLORS.ship;
-  ctx.strokeStyle = COLORS.panelEdge;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-24, -10);
-  ctx.lineTo(-18, -34);
-  ctx.lineTo(18, -34);
-  ctx.lineTo(24, -10);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = COLORS.shipAccent;
-  ctx.fillRect(-24, -17, 48, 5);
+  c.fillStyle = PALETTE.ship;
+  c.strokeStyle = PALETTE.panelEdge;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(-24, -10);
+  c.lineTo(-18, -34);
+  c.lineTo(18, -34);
+  c.lineTo(24, -10);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.fillStyle = PALETTE.shipAccent;
+  c.fillRect(-24, -17, 48, 5);
   // Dome + dish.
-  ctx.fillStyle = COLORS.text;
-  ctx.beginPath();
-  ctx.arc(0, -34, 7, Math.PI, 0);
-  ctx.fill();
-  ctx.strokeStyle = COLORS.panelEdge;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(20, -30);
-  ctx.lineTo(30, -42);
-  ctx.stroke();
+  c.fillStyle = PALETTE.text;
+  c.beginPath();
+  c.arc(0, -34, 7, Math.PI, 0);
+  c.fill();
+  c.strokeStyle = PALETTE.panelEdge;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(20, -30);
+  c.lineTo(30, -42);
+  c.stroke();
   // Bright cyan-white cockpit/beacon pip.
-  ctx.fillStyle = '#a8f0ff';
-  ctx.shadowColor = '#a8f0ff';
-  ctx.shadowBlur = 8;
-  ctx.beginPath();
-  ctx.arc(0, -26, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.restore();
+  c.fillStyle = '#A8F0FF';
+  c.shadowColor = '#A8F0FF';
+  c.shadowBlur = 8;
+  c.beginPath();
+  c.arc(0, -26, 4, 0, Math.PI * 2);
+  c.fill();
+  c.shadowBlur = 0;
+  c.restore();
 }
 
 /** The surface diorama view: sky, ridge, strata cutaway, nodes, geysers, rover. */
-class SurfaceView {
+class SurfaceRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
   }
   draw(game) {
-    const ctx = this.ctx;
+    const c = this.ctx;
     const rig = game.surfaceRig;
     const state = game.state;
     const elapsed = state.elapsed;
-    const profile = rig.profile;
-    const strata = rig.strata;
+    const terrain = rig.profile;
+    const coat = rig.strata;
     const world = rig.world;
     // Sky.
-    const sky = ctx.createLinearGradient(0, 0, 0, PLAYFIELD.height);
-    sky.addColorStop(0, strata.sky[0]);
-    sky.addColorStop(0.55, strata.sky[1]);
-    sky.addColorStop(1, '#0a0a0e');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, PLAYFIELD.width, PLAYFIELD.height);
-    paintStars(ctx, game.sector.stars, elapsed);
-    // Aurora bands and the distant ridge line. Volcanic worlds get jagged ember-lit
-    // ridges; ice/desert worlds keep the glacier spires. The ringed giant is framed
-    // cleanly in the upper sky (the old low sun sat half-hidden behind the Discovery
-    // Log panel).
-    paintAurora(ctx, 92, 14, 'rgba(95,232,208,0.10)', 0.6, 20);
-    paintAurora(ctx, 142, 18, 'rgba(125,255,158,0.08)', 2.1, 26);
-    if (strata.volcanic) paintRidges(ctx, strata.ridge);
-    else paintSpires(ctx, strata.spire);
-    paintGiant(ctx, strata);
+    const sky = c.createLinearGradient(0, 0, 0, FIELD.height);
+    sky.addColorStop(0, coat.sky[0]);
+    sky.addColorStop(0.55, coat.sky[1]);
+    sky.addColorStop(1, '#0A0A0E');
+    c.fillStyle = sky;
+    c.fillRect(0, 0, FIELD.width, FIELD.height);
+    drawStarDots(c, game.sector.stars, elapsed);
+    // Aurora bands and the distant ridge line. Volcanic worlds get jagged ember-lit ridges;
+    // ice/desert worlds keep the glacier spires. The ringed giant is framed cleanly in the
+    // upper sky (the old low sun sat half-hidden behind the Discovery Log panel).
+    drawAuroraBand(c, 92, 14, 'rgba(95,232,208,0.10)', 0.6, 20);
+    drawAuroraBand(c, 142, 18, 'rgba(125,255,158,0.08)', 2.1, 26);
+    if (coat.volcanic) drawVolcanicRidges(c, coat.ridge);
+    else drawGlacierSpires(c, coat.spire);
+    drawSkyGiant(c, coat);
     // World banner.
-    const bannerFont = '24px ' + FONT;
-    ctx.font = bannerFont;
-    ctx.fillStyle = COLORS.text;
-    ctx.textAlign = 'left';
-    ctx.fillText(world.name + ' — ' + world.kind, 24, 78);
-    const subFont = '14px ' + FONT;
-    ctx.font = subFont;
-    ctx.fillStyle = COLORS.muted;
-    ctx.fillText(world.oreName + '  ·  drill all 3 nodes to chart this world', 24, 100);
+    c.font = `24px ${FONT}`;
+    c.fillStyle = PALETTE.text;
+    c.textAlign = 'left';
+    c.fillText(world.name + ' — ' + world.kind, 24, 78);
+    c.font = `14px ${FONT}`;
+    c.fillStyle = PALETTE.muted;
+    c.fillText(world.oreName + '  ·  drill all 3 nodes to chart this world', 24, 100);
     // Strata: three layers stacked under the spline curve.
-    const ridge = [];
-    for (let x = 0; x <= PLAYFIELD.width; x += 16) {
-      ridge.push({ x, y: profile.height(x) });
-    }
-    for (let band = 0; band < 3; band += 1) {
-      ctx.fillStyle = strata.layers[band];
-      ctx.beginPath();
-      ctx.moveTo(0, ridge[0].y + band * 46);
-      for (const p of ridge) ctx.lineTo(p.x, p.y + band * 46);
-      ctx.lineTo(PLAYFIELD.width, PLAYFIELD.height);
-      ctx.lineTo(0, PLAYFIELD.height);
-      ctx.closePath();
-      ctx.fill();
+    const crest = [];
+    for (let px = 0; px <= FIELD.width; px += 16) crest.push({ x: px, y: terrain.heightAt(px) });
+    for (let depth = 0; depth < 3; depth += 1) {
+      c.fillStyle = coat.layers[depth];
+      c.beginPath();
+      c.moveTo(0, crest[0].y + depth * 46);
+      for (const p of crest) c.lineTo(p.x, p.y + depth * 46);
+      c.lineTo(FIELD.width, FIELD.height);
+      c.lineTo(0, FIELD.height);
+      c.closePath();
+      c.fill();
       // Strata edge line.
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, ridge[0].y + band * 46);
-      for (const p of ridge) ctx.lineTo(p.x, p.y + band * 46);
-      ctx.stroke();
+      c.strokeStyle = 'rgba(0,0,0,0.35)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(0, crest[0].y + depth * 46);
+      for (const p of crest) c.lineTo(p.x, p.y + depth * 46);
+      c.stroke();
     }
     // Bright frost line along the terrain surface, so the ice cap reads as a distinct layer.
-    ctx.strokeStyle = 'rgba(168,224,248,0.85)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, ridge[0].y);
-    for (const p of ridge) ctx.lineTo(p.x, p.y);
-    ctx.stroke();
+    c.strokeStyle = 'rgba(168,224,248,0.85)';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(0, crest[0].y);
+    for (const p of crest) c.lineTo(p.x, p.y);
+    c.stroke();
     // Crystal facets in the mid layer and glowing mineral veins in the bedrock. Fixed
     // positions from the spline, so every render is identical. Colours come from the
     // world's strata: ice facets + cyan veins on Velmira, obsidian facets (magma-rimmed)
     // + glowing magma veins on Orrok.
-    ctx.fillStyle = strata.facet;
-    for (let i = 0; i < 8; i += 1) {
-      const fx = 120 + i * 150;
-      const fy = profile.height(fx) + 62;
-      const fr = 4 + hashPair(i, 7) * 3;
-      ctx.save();
-      ctx.translate(fx, fy);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillRect(-fr, -fr, fr * 2, fr * 2);
-      if (strata.facetStroke) {
-        ctx.strokeStyle = strata.facetStroke;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(-fr, -fr, fr * 2, fr * 2);
+    c.fillStyle = coat.facet;
+    for (let k = 0; k < 8; k += 1) {
+      const px = 120 + k * 150;
+      const py = terrain.heightAt(px) + 62;
+      const pr = 4 + hash2(k, 7) * 3;
+      c.save();
+      c.translate(px, py);
+      c.rotate(Math.PI / 4);
+      c.fillRect(-pr, -pr, pr * 2, pr * 2);
+      if (coat.facetStroke) {
+        c.strokeStyle = coat.facetStroke;
+        c.lineWidth = 1.5;
+        c.strokeRect(-pr, -pr, pr * 2, pr * 2);
       }
-      ctx.restore();
+      c.restore();
     }
-    ctx.strokeStyle = strata.vein;
-    ctx.lineWidth = 2;
-    const veins = [[300, 100], [700, 104], [1000, 98]];
-    for (let v = 0; v < veins.length; v += 1) {
-      const veinX = veins[v][0];
-      const veinY = profile.height(veinX) + veins[v][1];
-      ctx.beginPath();
-      ctx.moveTo(veinX, veinY);
-      ctx.lineTo(veinX + 22, veinY + 12);
-      ctx.lineTo(veinX + 14, veinY + 22);
-      ctx.lineTo(veinX + 36, veinY + 32);
-      ctx.stroke();
+    c.strokeStyle = coat.vein;
+    c.lineWidth = 2;
+    const seams = [[300, 100], [700, 104], [1000, 98]];
+    for (let k = 0; k < seams.length; k += 1) {
+      const sx = seams[k][0];
+      const sy = terrain.heightAt(sx) + seams[k][1];
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(sx + 22, sy + 12);
+      c.lineTo(sx + 14, sy + 22);
+      c.lineTo(sx + 36, sy + 32);
+      c.stroke();
     }
     // Ground speckles (fixed pattern from the hash, not random per frame).
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    for (let i = 0; i < 46; i += 1) {
-      const sx = (i * 173 + 41) % PLAYFIELD.width;
-      const sy = profile.height(sx) + 14 + ((i * 97) % 90);
-      ctx.fillRect(sx, sy, 5, 3);
+    c.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let k = 0; k < 46; k += 1) {
+      const px = (k * 173 + 41) % FIELD.width;
+      const py = terrain.heightAt(px) + 14 + ((k * 97) % 90);
+      c.fillRect(px, py, 5, 3);
     }
     // Rover spline track: a subtle glowing dashed line linking Node 1 (extracted) →
     // Node 2 (drilling) → Node 3 (Relic Cache) along the terrain spline, so the 3-node
     // diorama mechanic is explicit in a single glance. Drawn on the strata, under the
     // lander, geysers and nodes.
-    ctx.save();
-    ctx.strokeStyle = 'rgba(95,232,208,0.45)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([7, 7]);
-    ctx.beginPath();
-    for (let x = profile.nodes[0].x; x <= profile.nodes[2].x; x += 12) {
-      const y = profile.height(x) - 7;
-      if (x === profile.nodes[0].x) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    c.save();
+    c.strokeStyle = 'rgba(95,232,208,0.45)';
+    c.lineWidth = 3;
+    c.setLineDash([7, 7]);
+    c.beginPath();
+    for (let px = terrain.nodes[0].x; px <= terrain.nodes[2].x; px += 12) {
+      const py = terrain.heightAt(px) - 7;
+      if (px === terrain.nodes[0].x) c.moveTo(px, py);
+      else c.lineTo(px, py);
     }
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(216,255,244,0.8)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
+    c.stroke();
+    c.strokeStyle = 'rgba(216,255,244,0.8)';
+    c.lineWidth = 1.5;
+    c.stroke();
+    c.restore();
     // The parked lander on the left ridge (volcanic diorama only), sitting on the spline.
-    if (strata.volcanic) paintLander(ctx, profile);
+    if (coat.volcanic) drawLander(c, terrain);
     // Geysers.
-    for (const gy of profile.geysers) {
-      const groundY = profile.height(gy.x);
-      ctx.fillStyle = strata.layers[2];
-      ctx.beginPath();
-      ctx.moveTo(gy.x - 22, groundY);
-      ctx.lineTo(gy.x - 12, groundY - 14);
-      ctx.lineTo(gy.x + 12, groundY - 14);
-      ctx.lineTo(gy.x + 22, groundY);
-      ctx.closePath();
-      ctx.fill();
-      // Hazard arc: a bright high-contrast dashed danger ring over an active geyser,
-      // so the hazard pops in stills.
-      if (gy.phase !== 'idle') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255,90,70,0.95)';
-        ctx.lineWidth = 3.5;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.arc(gy.x, groundY, 78, Math.PI, 0);
-        ctx.stroke();
-        ctx.restore();
+    for (const vent of terrain.geysers) {
+      const ventY = terrain.heightAt(vent.x);
+      c.fillStyle = coat.layers[2];
+      c.beginPath();
+      c.moveTo(vent.x - 22, ventY);
+      c.lineTo(vent.x - 12, ventY - 14);
+      c.lineTo(vent.x + 12, ventY - 14);
+      c.lineTo(vent.x + 22, ventY);
+      c.closePath();
+      c.fill();
+      // Hazard arc: a bright high-contrast dashed danger ring over an active geyser, so the
+      // hazard pops in stills.
+      if (vent.phase !== 'idle') {
+        c.save();
+        c.strokeStyle = 'rgba(255,90,70,0.95)';
+        c.lineWidth = 3.5;
+        c.setLineDash([8, 6]);
+        c.beginPath();
+        c.arc(vent.x, ventY, 78, Math.PI, 0);
+        c.stroke();
+        c.restore();
       }
-      if (gy.phase === 'warn') {
-        ctx.fillStyle = 'rgba(238,241,245,0.5)';
-        for (let i = 0; i < 5; i += 1) {
-          const wob = Math.sin(elapsed * 6 + i * 1.7) * 6;
-          ctx.beginPath();
-          ctx.arc(gy.x + wob, groundY - 22 - i * 12, 7 - i, 0, Math.PI * 2);
-          ctx.fill();
+      if (vent.phase === 'warn') {
+        c.fillStyle = 'rgba(238,241,245,0.5)';
+        for (let k = 0; k < 5; k += 1) {
+          const wob = Math.sin(elapsed * 6 + k * 1.7) * 6;
+          c.beginPath();
+          c.arc(vent.x + wob, ventY - 22 - k * 12, 7 - k, 0, Math.PI * 2);
+          c.fill();
         }
-        const warnFont = '22px ' + FONT;
-        ctx.font = warnFont;
-        ctx.fillStyle = COLORS.bad;
-        ctx.textAlign = 'center';
-        ctx.fillText('!', gy.x, groundY - 92);
-      } else if (gy.phase === 'erupt') {
+        c.font = `22px ${FONT}`;
+        c.fillStyle = PALETTE.bad;
+        c.textAlign = 'center';
+        c.fillText('!', vent.x, ventY - 92);
+      } else if (vent.phase === 'erupt') {
         const h = 190 + 25 * Math.sin(elapsed * 18);
         // Outer plume sheath (steam on ice worlds, glowing magma/steam on Orrok).
-        const sheath = ctx.createLinearGradient(0, groundY, 0, groundY - h);
-        sheath.addColorStop(0, strata.geyserBase);
-        sheath.addColorStop(1, strata.geyserTop);
-        ctx.fillStyle = sheath;
-        ctx.beginPath();
-        ctx.moveTo(gy.x - 22, groundY);
-        ctx.lineTo(gy.x - 10, groundY - h);
-        ctx.lineTo(gy.x + 10, groundY - h);
-        ctx.lineTo(gy.x + 22, groundY);
-        ctx.closePath();
-        ctx.fill();
+        const sheath = c.createLinearGradient(0, ventY, 0, ventY - h);
+        sheath.addColorStop(0, coat.geyserBase);
+        sheath.addColorStop(1, coat.geyserTop);
+        c.fillStyle = sheath;
+        c.beginPath();
+        c.moveTo(vent.x - 22, ventY);
+        c.lineTo(vent.x - 10, ventY - h);
+        c.lineTo(vent.x + 10, ventY - h);
+        c.lineTo(vent.x + 22, ventY);
+        c.closePath();
+        c.fill();
         // Bright core.
-        const coreGrad = ctx.createLinearGradient(0, groundY, 0, groundY - h);
-        coreGrad.addColorStop(0, strata.geyserCore);
+        const coreGrad = c.createLinearGradient(0, ventY, 0, ventY - h);
+        coreGrad.addColorStop(0, coat.geyserCore);
         coreGrad.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = coreGrad;
-        ctx.beginPath();
-        ctx.moveTo(gy.x - 8, groundY);
-        ctx.lineTo(gy.x - 4, groundY - h);
-        ctx.lineTo(gy.x + 4, groundY - h);
-        ctx.lineTo(gy.x + 8, groundY);
-        ctx.closePath();
-        ctx.fill();
+        c.fillStyle = coreGrad;
+        c.beginPath();
+        c.moveTo(vent.x - 8, ventY);
+        c.lineTo(vent.x - 4, ventY - h);
+        c.lineTo(vent.x + 4, ventY - h);
+        c.lineTo(vent.x + 8, ventY);
+        c.closePath();
+        c.fill();
         // Bright droplets at the plume head.
-        ctx.fillStyle = strata.geyserCore;
-        for (let i = 0; i < 5; i += 1) {
-          const dx = (hashPair(i, Math.floor(elapsed * 10)) - 0.5) * 36;
-          ctx.beginPath();
-          ctx.arc(gy.x + dx, groundY - h - 6 - i * 4, 3, 0, Math.PI * 2);
-          ctx.fill();
+        c.fillStyle = coat.geyserCore;
+        for (let k = 0; k < 5; k += 1) {
+          const dx = (hash2(k, Math.floor(elapsed * 10)) - 0.5) * 36;
+          c.beginPath();
+          c.arc(vent.x + dx, ventY - h - 6 - k * 4, 3, 0, Math.PI * 2);
+          c.fill();
         }
         // Vent warning badge above the erupting plume: a high-contrast amber-yellow
         // warning triangle (~1.4x the old dark disc) with a bold dark '!' — it reads
         // unmistakably at thumbnail size (the 'warn' phase draws a bare '!').
-        ctx.fillStyle = '#ffb347';
-        ctx.strokeStyle = 'rgba(10,6,5,0.9)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(gy.x, groundY - h - 40);
-        ctx.lineTo(gy.x + 17, groundY - h - 8);
-        ctx.lineTo(gy.x - 17, groundY - h - 8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        const badgeFont = 'bold 21px ' + FONT;
-        ctx.font = badgeFont;
-        ctx.fillStyle = '#1a0e04';
-        ctx.textAlign = 'center';
-        ctx.fillText('!', gy.x, groundY - h - 13);
+        c.fillStyle = '#FFB347';
+        c.strokeStyle = 'rgba(10,6,5,0.9)';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(vent.x, ventY - h - 40);
+        c.lineTo(vent.x + 17, ventY - h - 8);
+        c.lineTo(vent.x - 17, ventY - h - 8);
+        c.closePath();
+        c.fill();
+        c.stroke();
+        c.font = `bold 21px ${FONT}`;
+        c.fillStyle = '#1A0E04';
+        c.textAlign = 'center';
+        c.fillText('!', vent.x, ventY - h - 13);
       }
     }
     // Drill nodes: crystal clusters; a progress ring while drilling; a check when spent.
     // Labels are clamped to the visible field so the right-side Discovery Log never covers them.
-    const nodeFont = '13px ' + FONT;
-    const nodeSubFont = '11px ' + FONT;
-    for (let v = 0; v < profile.nodes.length; v += 1) {
-      const n = profile.nodes[v];
-      const ny = profile.height(n.x);
-      const lx = Math.min(Math.max(n.x, 80), 990);
-      ctx.font = nodeFont;
-      ctx.textAlign = 'center';
-      if (n.done) {
-        ctx.strokeStyle = 'rgba(238,241,245,0.35)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(n.x, ny - 12, 12, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = COLORS.good;
-        ctx.fillText('✓', n.x, ny - 30);
-        ctx.fillStyle = COLORS.muted;
-        ctx.fillText(n.name, lx, ny - 48);
+    for (let k = 0; k < terrain.nodes.length; k += 1) {
+      const node = terrain.nodes[k];
+      const nodeY = terrain.heightAt(node.x);
+      const labelX = Math.min(Math.max(node.x, 80), 990);
+      c.font = `13px ${FONT}`;
+      c.textAlign = 'center';
+      if (node.done) {
+        c.strokeStyle = 'rgba(238,241,245,0.35)';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc(node.x, nodeY - 12, 12, 0, Math.PI * 2);
+        c.stroke();
+        c.fillStyle = PALETTE.good;
+        c.fillText('✓', node.x, nodeY - 30);
+        c.fillStyle = PALETTE.muted;
+        c.fillText(node.name, labelX, nodeY - 48);
         continue;
       }
-      const glow = 10 + 6 * Math.sin(elapsed * 3 + v * 2);
-      ctx.save();
-      ctx.shadowColor = n.id === 'relic' ? COLORS.relic : strata.accent;
-      ctx.shadowBlur = glow;
-      ctx.fillStyle = n.id === 'relic' ? COLORS.relic : strata.accent;
-      ctx.beginPath();
-      ctx.moveTo(n.x, ny - 34);
-      ctx.lineTo(n.x - 11, ny);
-      ctx.lineTo(n.x + 11, ny);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(n.x + 14, ny - 20);
-      ctx.lineTo(n.x + 6, ny);
-      ctx.lineTo(n.x + 22, ny);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-      if (rig.rover.drillNode === v) {
+      const glow = 10 + 6 * Math.sin(elapsed * 3 + k * 2);
+      c.save();
+      c.shadowColor = node.id === 'relic' ? PALETTE.relic : coat.accent;
+      c.shadowBlur = glow;
+      c.fillStyle = node.id === 'relic' ? PALETTE.relic : coat.accent;
+      c.beginPath();
+      c.moveTo(node.x, nodeY - 34);
+      c.lineTo(node.x - 11, nodeY);
+      c.lineTo(node.x + 11, nodeY);
+      c.closePath();
+      c.fill();
+      c.beginPath();
+      c.moveTo(node.x + 14, nodeY - 20);
+      c.lineTo(node.x + 6, nodeY);
+      c.lineTo(node.x + 22, nodeY);
+      c.closePath();
+      c.fill();
+      c.restore();
+      if (rig.rover.drillNode === k) {
         // Drill progress ring: a faint gold track plus a bold cyan-white progress arc.
-        ctx.save();
-        ctx.strokeStyle = 'rgba(232,193,90,0.35)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(n.x, ny - 14, 30, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#a8f0ff';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(n.x, ny - 14, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n.progress);
-        ctx.stroke();
-        ctx.restore();
+        c.save();
+        c.strokeStyle = 'rgba(232,193,90,0.35)';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc(node.x, nodeY - 14, 30, 0, Math.PI * 2);
+        c.stroke();
+        c.strokeStyle = '#A8F0FF';
+        c.lineWidth = 5;
+        c.beginPath();
+        c.arc(node.x, nodeY - 14, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * node.progress);
+        c.stroke();
+        c.restore();
       }
       // Lift the drilled node's labels clear of the hero-scaled rover's roof and antenna.
-      const lift = rig.rover.drillNode === v ? 30 : 0;
-      ctx.fillStyle = n.id === 'relic' ? COLORS.relic : COLORS.text;
-      ctx.fillText(n.name, lx, ny - 48 - lift);
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = nodeSubFont;
-      ctx.fillText(n.id === 'relic' ? 'RELIC CACHE' : n.ore + ' ORE', lx, ny - 62 - lift);
-      ctx.font = nodeFont;
+      const raise = rig.rover.drillNode === k ? 30 : 0;
+      c.fillStyle = node.id === 'relic' ? PALETTE.relic : PALETTE.text;
+      c.fillText(node.name, labelX, nodeY - 48 - raise);
+      c.fillStyle = PALETTE.muted;
+      c.font = `11px ${FONT}`;
+      c.fillText(node.id === 'relic' ? 'RELIC CACHE' : node.ore + ' ORE', labelX, nodeY - 62 - raise);
+      c.font = `13px ${FONT}`;
     }
-    // Rover (hero-scaled 1.7x so it reads at thumbnail size). The body is drawn in a
-    // scaled group; the drill beam is drawn in world space from the scaled arm tip.
-    const buggy = rig.rover;
-    const ry = buggy.height;
-    const drilling = buggy.drillNode >= 0;
-    const RS = ROVER_SCALE;
-    ctx.save();
-    ctx.translate(buggy.x, ry);
-    ctx.rotate(buggy.tilt);
-    ctx.scale(RS, RS);
+    // Rover (hero-scaled 1.7x so it reads at thumbnail size). The body is drawn in a scaled
+    // group; the drill beam is drawn in world space from the scaled arm tip.
+    const rover = rig.rover;
+    const roverY = rover.y;
+    const drilling = rover.drillNode >= 0;
+    const mag = ROVER_DRAW_SCALE;
+    c.save();
+    c.translate(rover.x, roverY);
+    c.rotate(rover.angle);
+    c.scale(mag, mag);
     // Wheels.
-    ctx.fillStyle = '#1b1e26';
-    ctx.beginPath();
-    ctx.arc(-20, -8, 10, 0, Math.PI * 2);
-    ctx.arc(20, -8, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = COLORS.roverDark;
-    ctx.beginPath();
-    ctx.arc(-20, -8, 4, 0, Math.PI * 2);
-    ctx.arc(20, -8, 4, 0, Math.PI * 2);
-    ctx.fill();
+    c.fillStyle = '#1B1E26';
+    c.beginPath();
+    c.arc(-20, -8, 10, 0, Math.PI * 2);
+    c.arc(20, -8, 10, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = PALETTE.roverDark;
+    c.beginPath();
+    c.arc(-20, -8, 4, 0, Math.PI * 2);
+    c.arc(20, -8, 4, 0, Math.PI * 2);
+    c.fill();
     // Body.
-    ctx.fillStyle = COLORS.rover;
-    ctx.fillRect(-32, -30, 64, 22);
-    ctx.fillStyle = '#f4e3ac';
-    ctx.fillRect(-26, -26, 22, 12);
+    c.fillStyle = PALETTE.rover;
+    c.fillRect(-32, -30, 64, 22);
+    c.fillStyle = '#F4E3AC';
+    c.fillRect(-26, -26, 22, 12);
     // Headlight glow at the nose.
-    const lamp = ctx.createRadialGradient(34, -16, 2, 34, -16, 26);
+    const lamp = c.createRadialGradient(34, -16, 2, 34, -16, 26);
     lamp.addColorStop(0, 'rgba(255,246,216,0.55)');
     lamp.addColorStop(1, 'rgba(255,246,216,0)');
-    ctx.fillStyle = lamp;
-    ctx.beginPath();
-    ctx.arc(34, -16, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff6d8';
-    ctx.fillRect(30, -20, 8, 8);
+    c.fillStyle = lamp;
+    c.beginPath();
+    c.arc(34, -16, 26, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#FFF6D8';
+    c.fillRect(30, -20, 8, 8);
     // Drill arm (extends while drilling).
-    ctx.strokeStyle = COLORS.roverDark;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(28, -18);
-    ctx.lineTo(38 + (drilling ? 10 : 0), -4);
-    ctx.stroke();
+    c.strokeStyle = PALETTE.roverDark;
+    c.lineWidth = 5;
+    c.beginPath();
+    c.moveTo(28, -18);
+    c.lineTo(38 + (drilling ? 10 : 0), -4);
+    c.stroke();
     // Antenna + beacon.
-    ctx.strokeStyle = COLORS.roverDark;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-8, -30);
-    ctx.lineTo(-8, -42);
-    ctx.stroke();
-    ctx.fillStyle = COLORS.bad;
-    ctx.beginPath();
-    ctx.arc(-8, -44, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    // Drill beam + spark spray while drilling, in world space from the scaled arm tip
-    // to the node: a bold glowing cyan-white plasma column, not a thin gold thread.
-    // Widened so the beam reads at thumbnail size against the dark basalt.
+    c.strokeStyle = PALETTE.roverDark;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-8, -30);
+    c.lineTo(-8, -42);
+    c.stroke();
+    c.fillStyle = PALETTE.bad;
+    c.beginPath();
+    c.arc(-8, -44, 3, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+    // Drill beam + spark spray while drilling, in world space from the scaled arm tip to the
+    // node: a bold glowing cyan-white plasma column, not a thin gold thread. Widened so the
+    // beam reads at thumbnail size against the dark basalt.
     if (drilling) {
-      const node = profile.nodes[buggy.drillNode];
-      const tipLocal = { x: 48 * RS, y: -4 * RS };
-      const cosA = Math.cos(buggy.tilt);
-      const sinA = Math.sin(buggy.tilt);
-      const tipX = buggy.x + tipLocal.x * cosA - tipLocal.y * sinA;
-      const tipY = ry + tipLocal.x * sinA + tipLocal.y * cosA;
-      const hitX = node.x;
-      const hitY = profile.height(node.x) - 18;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(95,232,208,0.22)';
-      ctx.lineWidth = 16;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(hitX, hitY);
-      ctx.stroke();
-      ctx.strokeStyle = '#5fe8d0';
-      ctx.lineWidth = 8;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(hitX, hitY);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(hitX, hitY);
-      ctx.stroke();
+      const node = terrain.nodes[rover.drillNode];
+      const tipLocal = { x: 48 * mag, y: -4 * mag };
+      const ca = Math.cos(rover.angle);
+      const sa = Math.sin(rover.angle);
+      const bx = rover.x + tipLocal.x * ca - tipLocal.y * sa;
+      const by = roverY + tipLocal.x * sa + tipLocal.y * ca;
+      const tx = node.x;
+      const ty = terrain.heightAt(node.x) - 18;
+      c.save();
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(95,232,208,0.22)';
+      c.lineWidth = 16;
+      c.beginPath();
+      c.moveTo(bx, by);
+      c.lineTo(tx, ty);
+      c.stroke();
+      c.strokeStyle = '#5FE8D0';
+      c.lineWidth = 8;
+      c.beginPath();
+      c.moveTo(bx, by);
+      c.lineTo(tx, ty);
+      c.stroke();
+      c.strokeStyle = '#FFFFFF';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(bx, by);
+      c.lineTo(tx, ty);
+      c.stroke();
       // Upward spark spray at the impact point.
-      const frame = Math.floor(elapsed * 12);
-      ctx.fillStyle = '#d8fff4';
-      for (let i = 0; i < 10; i += 1) {
-        const sx = hitX + (hashPair(i, frame) - 0.5) * 34;
-        const sy = hitY - hashPair(i + 9, frame) * 26;
-        ctx.fillRect(sx - 2, sy - 2, 4, 4);
+      const tick = Math.floor(elapsed * 12);
+      c.fillStyle = '#D8FFF4';
+      for (let k = 0; k < 10; k += 1) {
+        const sx = tx + (hash2(k, tick) - 0.5) * 34;
+        const sy = ty - hash2(k + 9, tick) * 26;
+        c.fillRect(sx - 2, sy - 2, 4, 4);
       }
-      ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 4; i += 1) {
-        const sx = hitX + (hashPair(i + 20, frame) - 0.5) * 20;
-        const sy = hitY - hashPair(i + 29, frame) * 18;
-        ctx.fillRect(sx - 1.5, sy - 1.5, 3, 3);
+      c.fillStyle = '#FFFFFF';
+      for (let k = 0; k < 4; k += 1) {
+        const sx = tx + (hash2(k + 20, tick) - 0.5) * 20;
+        const sy = ty - hash2(k + 29, tick) * 18;
+        c.fillRect(sx - 1.5, sy - 1.5, 3, 3);
       }
-      // Impact flare: a bright radial burst where the beam strikes the node, plus
-      // upward spark streaks and a contact glow along the basalt rim, so the active
-      // drilling state punches through at thumbnail size.
-      const flare = ctx.createRadialGradient(hitX, hitY, 0, hitX, hitY, 30);
-      flare.addColorStop(0, 'rgba(255,255,255,0.95)');
-      flare.addColorStop(0.5, 'rgba(95,232,208,0.55)');
-      flare.addColorStop(1, 'rgba(95,232,208,0)');
-      ctx.fillStyle = flare;
-      ctx.beginPath();
-      ctx.arc(hitX, hitY, 30, 0, Math.PI * 2);
-      ctx.fill();
+      // Impact flare: a bright radial burst where the beam strikes the node, plus upward
+      // spark streaks and a contact glow along the basalt rim, so the active drilling
+      // state punches through at thumbnail size.
+      const burst = c.createRadialGradient(tx, ty, 0, tx, ty, 30);
+      burst.addColorStop(0, 'rgba(255,255,255,0.95)');
+      burst.addColorStop(0.5, 'rgba(95,232,208,0.55)');
+      burst.addColorStop(1, 'rgba(95,232,208,0)');
+      c.fillStyle = burst;
+      c.beginPath();
+      c.arc(tx, ty, 30, 0, Math.PI * 2);
+      c.fill();
       // Bright contact glow along the basalt rim at the impact point.
-      const rim = ctx.createRadialGradient(hitX, hitY + 3, 0, hitX, hitY + 3, 28);
-      rim.addColorStop(0, 'rgba(216,255,244,0.9)');
-      rim.addColorStop(0.5, 'rgba(95,232,208,0.4)');
-      rim.addColorStop(1, 'rgba(95,232,208,0)');
-      ctx.fillStyle = rim;
-      ctx.beginPath();
-      ctx.ellipse(hitX, hitY + 3, 28, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#d8fff4';
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 9; i += 1) {
-        const sx = hitX + (hashPair(i + 40, frame) - 0.5) * 30;
-        const len = 18 + hashPair(i + 49, frame) * 22;
-        ctx.beginPath();
-        ctx.moveTo(sx, hitY - 4);
-        ctx.lineTo(sx, hitY - 4 - len);
-        ctx.stroke();
+      const edge = c.createRadialGradient(tx, ty + 3, 0, tx, ty + 3, 28);
+      edge.addColorStop(0, 'rgba(216,255,244,0.9)');
+      edge.addColorStop(0.5, 'rgba(95,232,208,0.4)');
+      edge.addColorStop(1, 'rgba(95,232,208,0)');
+      c.fillStyle = edge;
+      c.beginPath();
+      c.ellipse(tx, ty + 3, 28, 6, 0, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#D8FFF4';
+      c.lineWidth = 3;
+      c.lineCap = 'round';
+      for (let k = 0; k < 9; k += 1) {
+        const sx = tx + (hash2(k + 40, tick) - 0.5) * 30;
+        const len = 18 + hash2(k + 49, tick) * 22;
+        c.beginPath();
+        c.moveTo(sx, ty - 4);
+        c.lineTo(sx, ty - 4 - len);
+        c.stroke();
       }
-      ctx.restore();
+      c.restore();
     }
     if (drilling) {
       // Above the lifted ore label (ny - 84), so the two never collide; clamped to the
       // visible field like the node labels.
-      const drillFont = '15px ' + FONT;
-      ctx.font = drillFont;
-      ctx.fillStyle = COLORS.gold;
-      ctx.textAlign = 'center';
-      ctx.fillText('DRILLING…', Math.min(Math.max(buggy.x, 80), 990), ry - 104);
+      c.font = `15px ${FONT}`;
+      c.fillStyle = PALETTE.gold;
+      c.textAlign = 'center';
+      c.fillText('DRILLING…', Math.min(Math.max(rover.x, 80), 990), roverY - 104);
     }
     // Node progress readout, bottom-left of the playfield.
-    const readoutFont = '14px ' + FONT;
-    ctx.font = readoutFont;
-    ctx.fillStyle = COLORS.text;
-    ctx.textAlign = 'left';
-    ctx.fillText('NODES  ' + rig.drill.doneCount + ' / ' + rig.drill.total + '  ·  click a node or press 1 / 2 / 3 to move', 24, PLAYFIELD.height - 18);
+    c.font = `14px ${FONT}`;
+    c.fillStyle = PALETTE.text;
+    c.textAlign = 'left';
+    c.fillText('NODES  ' + rig.drill.doneCount + ' / ' + rig.drill.total + '  ·  click a node or press 1 / 2 / 3 to move', 24, FIELD.height - 18);
   }
 }
