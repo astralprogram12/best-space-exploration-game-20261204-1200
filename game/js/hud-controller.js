@@ -1,26 +1,35 @@
-// The HUD controller: one sync function keeps the persistent HUD identical across every mode.
-// The HUD is DOM (see hud.css): an ultra-thin top telemetry bar plus a narrow right-side docked
-// Discovery Log. Values are only written to the DOM when they change, so a frame allocates
-// nothing in the steady state.
+// The HUD controller: one sync pass keeps the persistent HUD identical in every mode.
+// The HUD lives in the DOM (see hud.css): a thin top telemetry bar plus a narrow
+// docked Discovery Log on the right. A value reaches the DOM only when it changes,
+// so a steady frame allocates nothing.
 
 /** The HUD element ids, in the order they are looked up. */
 const HUD_IDS = ['hud-fuel', 'hud-hull', 'hud-ore', 'hud-data', 'hud-core', 'hud-relic',
   'hud-mode-flight', 'hud-mode-chart', 'hud-mode-surface', 'hud-log-list', 'hud-banner',
   'hud-prompt'];
 
+/** Make one span carrying a class and some text, for building log rows. */
+function makeSpan(doc, cls, text) {
+  const node = doc.createElement('span');
+  node.className = cls;
+  node.textContent = text;
+  return node;
+}
+
 /** Build one log entry row (time + text) for the docked Discovery Log. */
 function buildLogEntry(doc, entry) {
   const row = doc.createElement('div');
   row.className = 'log-entry';
-  const time = doc.createElement('span');
-  time.className = 'log-time';
-  time.textContent = formatClock(entry.t);
-  const text = doc.createElement('span');
-  text.className = 'log-text';
-  text.textContent = entry.text;
-  row.appendChild(time);
-  row.appendChild(text);
+  row.appendChild(makeSpan(doc, 'log-time', formatClock(entry.t)));
+  row.appendChild(makeSpan(doc, 'log-text', entry.text));
   return row;
+}
+
+/** Hull bar: filled hearts for the hull that remains, empty hearts up to the max. */
+function heartBar(hull) {
+  let bar = '';
+  for (let i = 0; i < HULL; i++) bar += i < hull ? '♥' : '♡';
+  return bar;
 }
 
 /** Reads the game state and writes the HUD. One instance, shared by every mode. */
@@ -29,27 +38,25 @@ class HudController {
     this.doc = doc;
     this.cache = {};
     this.el = {};
-    let i = 0;
-    while (i < HUD_IDS.length) {
-      const id = HUD_IDS[i];
-      this.el[id] = doc.getElementById(id);
-      i++;
-    }
+    for (const id of HUD_IDS) this.el[id] = doc.getElementById(id);
+  }
+  /** Remember a value; reports true when it changed since the last call. */
+  changed(key, value) {
+    if (this.cache[key] === value) return false;
+    this.cache[key] = value;
+    return true;
   }
   /** Write text only when it changed. */
   set(id, value) {
-    if (this.cache[id] === value) return;
-    this.cache[id] = value;
-    const el = this.el[id];
-    if (el) el.textContent = value;
+    if (!this.changed(id, value)) return;
+    const node = this.el[id];
+    if (node) node.textContent = value;
   }
   /** Toggle a class only when it changed. */
   setClass(id, cls, on) {
-    const key = id + ':' + cls;
-    if (this.cache[key] === on) return;
-    this.cache[key] = on;
-    const el = this.el[id];
-    if (el) el.classList.toggle(cls, on);
+    if (!this.changed(id + ':' + cls, on)) return;
+    const node = this.el[id];
+    if (node) node.classList.toggle(cls, on);
   }
   /** The telemetry bar (fuel, hull, ore, data, core, relic) and the mode buttons. */
   syncTelemetry(game) {
@@ -58,8 +65,7 @@ class HudController {
     const mode = game.state.mode;
     this.set('hud-fuel', 'FUEL ' + Math.round(ledger.fuel) + '%');
     this.setClass('hud-fuel', 'low', ledger.fuel < 25);
-    const hull = '♥'.repeat(ledger.hull) + '♡'.repeat(HULL - ledger.hull);
-    this.set('hud-hull', 'HULL ' + hull);
+    this.set('hud-hull', 'HULL ' + heartBar(ledger.hull));
     this.setClass('hud-hull', 'low', ledger.hull <= 1);
     this.set('hud-ore', 'ORE ' + ledger.ore);
     this.set('hud-data', 'DATA ' + ledger.data);
@@ -67,16 +73,21 @@ class HudController {
     this.setClass('hud-core', 'done', progress.complete);
     this.set('hud-relic', progress.relicFound ? '[R] RELIC ✓' : '[R] RELIC');
     this.setClass('hud-relic', 'active', progress.relicFound);
-    this.setClass('hud-mode-flight', 'on', mode === 'flight');
-    this.setClass('hud-mode-chart', 'on', mode === 'chart');
-    this.setClass('hud-mode-surface', 'on', mode === 'surface');
+    const modes = [
+      ['hud-mode-flight', 'flight'],
+      ['hud-mode-chart', 'chart'],
+      ['hud-mode-surface', 'surface'],
+    ];
+    for (const pair of modes) this.setClass(pair[0], 'on', mode === pair[1]);
   }
   /** The docked Discovery Log: the last three findings, newest at the bottom. (Rev 5: five
    *  lines wrapped into a wall of small text at thumbnail scale; three keeps the dock a slim
    *  rail. The log itself still keeps twelve entries.) */
   syncLog(game) {
     const entries = game.state.log.last(3);
-    const key = entries.map((e) => e.t + '|' + e.text).join('\n');
+    const parts = [];
+    for (const e of entries) parts.push(e.t + '|' + e.text);
+    const key = parts.join('\n');
     if (this.cache['hud-log-list'] === key) return;
     this.cache['hud-log-list'] = key;
     const list = this.el['hud-log-list'];
