@@ -1,24 +1,25 @@
-/* HELIX DRIFT — HUD stylesheet. The persistent heads-up display: an ultra-thin top
- * telemetry bar plus a narrow right-side docked Discovery Log. Identical coordinates
- * in every mode. System fonts only, no network. The canvas underneath paints the
- * world. */
+/* HELIX DRIFT — HUD. The persistent heads-up display: an ultra-thin top telemetry bar plus a
+ * narrow right-side docked Discovery Log. Identical coordinates in every mode. System fonts
+ * only, no network. The canvas underneath paints the world. */
 
-html,
-body {
-  height: 100%;
+html, body {
   margin: 0px;
+  height: 100%;
   overflow: hidden;
-  background: #04060C;
-  color: #EEF1F5;
+  background-color: rgb(4, 6, 12);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: rgb(238, 241, 245);
 }
 
 #game {
   position: fixed;
-  inset: 0;
-  display: block;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
+  display: block;
   touch-action: none;
 }
 
@@ -34,9 +35,12 @@ body {
 
 #hud {
   position: fixed;
-  inset: 0;
-  z-index: 10;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   pointer-events: none;
+  z-index: 10;
 }
 
 #hud-top {
@@ -44,23 +48,23 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  box-sizing: border-box;
   height: 34px;
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 0px 14px;
-  background: rgba(5,7,13,0.88);
-  border-bottom: 1px solid #2C3F63;
+  gap: 18px 18px;
+  padding: 0px 14px 0px 14px;
+  background-color: rgba(5, 7, 13, 0.88);
+  border-bottom: 1px solid rgb(44, 63, 99);
   font-size: 14px;
   line-height: 1;
   pointer-events: auto;
+  box-sizing: border-box;
 }
 
 #hud-title {
-  font-weight: 700;
+  font-weight: bold;
   letter-spacing: 2px;
-  color: #E8C15A;
+  color: rgb(232, 193, 90);
   white-space: nowrap;
 }
 
@@ -71,126 +75,107 @@ body {
   white-space: nowrap;
 }
 
-#hud-fuel {
-  color: #7DFF9E;
-}
-
-#hud-fuel.low {
-  color: #FF6B5E;
-}
-
-#hud-hull {
-  color: #FF9D4D;
-}
-
-#hud-hull.low {
-  color: #FF6B5E;
-}
-
-#hud-ore {
-  color: #E8C15A;
-}
-
-#hud-data {
-  color: #9FE8FF;
-}
-
-#hud-core {
-  color: #EEF1F5;
-}
-
-#hud-core.done {
-  color: #7DFF9E;
-}
+#hud-fuel { color: rgb(125, 255, 158); }
+#hud-fuel.low { color: rgb(255, 107, 94); }
+#hud-hull { color: rgb(255, 157, 77); }
+#hud-hull.low { color: rgb(255, 107, 94); }
+#hud-ore { color: rgb(232, 193, 90); }
+#hud-data { color: rgb(159, 232, 255); }
+#hud-core { color: rgb(238, 241, 245); }
+#hud-core.done { color: rgb(125, 255, 158); }
 
 .hud-modes {
   display: flex;
-  gap: 6px;
+  gap: 6px 6px;
   margin-left: auto;
 }
 
 .hud-mode {
   appearance: none;
-  border: 1px solid #2C3F63;
-  border-radius: 3px;
-  background: transparent;
-  color: #9AA5B8;
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgb(44, 63, 99);
+  background-color: transparent;
+  color: rgb(154, 165, 184);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 13px;
-  padding: 4px 9px;
+  padding: 4px 9px 4px 9px;
   cursor: pointer;
+  border-radius: 3px;
 }
 
 .hud-mode.on {
-  background: #2C3F63;
-  color: #EEF1F5;
-  border-color: #7FB2FF;
+  background-color: rgb(44, 63, 99);
+  color: rgb(238, 241, 245);
+  border-color: rgb(127, 178, 255);
 }
 
 #hud-relic {
   appearance: none;
-  border: 1px solid #5FE8D0;
-  border-radius: 3px;
-  background: rgba(95,232,208,0.12);
-  color: #5FE8D0;
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgb(95, 232, 208);
+  background-color: rgba(95, 232, 208, 0.12);
+  color: rgb(95, 232, 208);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 13px;
-  padding: 4px 9px;
+  padding: 4px 9px 4px 9px;
   cursor: pointer;
+  border-radius: 3px;
   white-space: nowrap;
 }
 
 #hud-relic.active {
-  background: rgba(232,193,90,0.22);
-  border-color: #E8C15A;
-  color: #E8C15A;
+  background-color: rgba(232, 193, 90, 0.22);
+  border-color: rgb(232, 193, 90);
+  color: rgb(232, 193, 90);
 }
 
 #hud-log {
   position: absolute;
   top: 34px;
   right: 0;
-  bottom: 0;
-  /* Rev 5: a slimmer dock (210px down to 168px) so the log reads as a slim rail
-   * rather than a wide text block at thumbnail scale; the list shows the latest
-   * three findings. */
+  /* Rev 5: narrower dock (210 -> 168px) so the log reads as a slim rail instead of a
+   * wide text block at thumbnail scale; the list shows the latest three findings. */
   width: 168px;
+  bottom: 0;
+  background-color: rgba(5, 7, 13, 0.78);
+  border-left: 1px solid rgb(44, 63, 99);
+  padding: 10px 12px 10px 12px;
   box-sizing: border-box;
-  background: rgba(5,7,13,0.78);
-  border-left: 1px solid #2C3F63;
-  padding: 10px 12px;
   pointer-events: auto;
 }
 
 #hud-log h2 {
-  margin: 0px 0px 8px 0px;
+  margin: 0px;
+  margin-bottom: 8px;
   font-size: 11px;
-  font-weight: 600;
   letter-spacing: 2px;
-  color: #9AA5B8;
+  color: rgb(154, 165, 184);
+  font-weight: 600;
 }
 
 #hud-log-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 6px 6px;
 }
 
 .log-entry {
   display: flex;
-  gap: 8px;
+  gap: 8px 8px;
   font-size: 12px;
   line-height: 1.35;
 }
 
 .log-time {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color: #7FB2FF;
+  color: rgb(127, 178, 255);
   flex: none;
 }
 
 .log-text {
-  color: #D6DCE6;
+  color: rgb(214, 220, 230);
 }
 
 #hud-prompt {
@@ -199,12 +184,14 @@ body {
   left: 50%;
   transform: translateX(-50%);
   max-width: 640px;
-  background: rgba(10,16,30,0.9);
-  border: 1px solid #2C3F63;
-  border-radius: 3px;
-  color: #E8C15A;
+  background-color: rgba(10, 16, 30, 0.9);
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgb(44, 63, 99);
+  color: rgb(232, 193, 90);
   font-size: 14px;
-  padding: 7px 16px;
+  padding: 7px 16px 7px 16px;
+  border-radius: 3px;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -219,14 +206,16 @@ body {
   left: 50%;
   transform: translateX(-50%);
   display: none;
-  background: rgba(232,193,90,0.16);
-  border: 2px solid #E8C15A;
-  border-radius: 4px;
-  color: #E8C15A;
+  background-color: rgba(232, 193, 90, 0.16);
+  border-width: 2px;
+  border-style: solid;
+  border-color: rgb(232, 193, 90);
+  color: rgb(232, 193, 90);
   font-size: 20px;
   font-weight: 800;
   letter-spacing: 4px;
-  padding: 6px 22px;
+  padding: 6px 22px 6px 22px;
+  border-radius: 4px;
   pointer-events: none;
 }
 
@@ -238,13 +227,15 @@ body {
   position: absolute;
   top: 60px;
   left: 28px;
-  box-sizing: border-box;
   width: 420px;
-  display: none;
-  background: rgba(8,13,26,0.9);
-  border: 1px solid #2C3F63;
+  background-color: rgba(8, 13, 26, 0.9);
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgb(44, 63, 99);
   border-radius: 4px;
-  padding: 22px 26px 20px;
+  padding: 22px 26px 20px 26px;
+  box-sizing: border-box;
+  display: none;
   pointer-events: auto;
 }
 
@@ -253,37 +244,40 @@ body {
 }
 
 #title-panel h1 {
-  margin: 0px 0px 4px 0px;
+  margin: 0px;
+  margin-bottom: 4px;
   font-size: 38px;
   letter-spacing: 3px;
-  color: #EEF1F5;
+  color: rgb(238, 241, 245);
 }
 
 #title-panel .subtitle {
-  margin: 0px 0px 16px 0px;
+  margin: 0px;
+  margin-bottom: 16px;
   font-size: 16px;
-  color: #E8C15A;
+  color: rgb(232, 193, 90);
 }
 
 #title-panel p {
-  margin: 6px 0px;
+  margin-top: 6px;
+  margin-bottom: 6px;
   font-size: 14px;
   line-height: 1.5;
-  color: #9AA5B8;
+  color: rgb(154, 165, 184);
 }
 
 #title-panel .go {
   margin-top: 14px;
   font-size: 15px;
+  color: rgb(232, 193, 90);
   font-weight: 600;
-  color: #E8C15A;
 }
 
 #best-line {
   margin-top: 10px;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 13px;
-  color: #9AA5B8;
+  color: rgb(154, 165, 184);
 }
 
 #over-panel {
@@ -291,14 +285,16 @@ body {
   bottom: 60px;
   left: 50%;
   transform: translateX(-50%);
-  box-sizing: border-box;
   width: 560px;
-  display: none;
-  background: rgba(8,13,26,0.92);
-  border: 1px solid #2C3F63;
+  background-color: rgba(8, 13, 26, 0.92);
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgb(44, 63, 99);
   border-radius: 4px;
-  padding: 18px 24px;
+  padding: 18px 24px 18px 24px;
+  box-sizing: border-box;
   text-align: center;
+  display: none;
   pointer-events: auto;
 }
 
@@ -307,21 +303,23 @@ body {
 }
 
 #over-title {
-  margin: 0px 0px 6px 0px;
+  margin: 0px;
+  margin-bottom: 6px;
   font-size: 30px;
   letter-spacing: 2px;
-  color: #EEF1F5;
+  color: rgb(238, 241, 245);
 }
 
 #over-lines {
-  margin: 0px 0px 10px 0px;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  margin: 0px;
+  margin-bottom: 10px;
   font-size: 15px;
-  color: #9AA5B8;
+  color: rgb(154, 165, 184);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 #over-panel .go {
   font-size: 15px;
+  color: rgb(232, 193, 90);
   font-weight: 600;
-  color: #E8C15A;
 }
