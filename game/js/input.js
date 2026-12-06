@@ -1,125 +1,126 @@
-// Keyboard and mouse across all three view scales. Held keys give a steering direction; one-shot
-// presses (confirm, pause, shortcut, mode switches, mute) are queued as bit flags and taken once
-// by the loop, so a press between two frames is never lost and never counted twice. Pointer
-// position is reported in field coordinates (1280x480), so clicks land on the world they point at.
+// Keyboard and mouse across all three view scales. Held keys give a steering
+// direction; one-shot presses (confirm, pause, shortcut, mode switches, mute) are
+// queued as bit flags and taken once by the loop, so a press between two frames is
+// never lost and never counted twice. Pointer position is reported in field
+// coordinates (1280x480), so clicks land on the world they point at.
 
-const ACTION_CONFIRM = 1;
-const ACTION_PAUSE = 2;
-const ACTION_SHORTCUT = 4;
-const ACTION_MODE_FLIGHT = 8;
-const ACTION_MODE_CHART = 16;
-const ACTION_MODE_SURFACE = 32;
-const ACTION_MUTE = 64;
+const ACT_OK = 1;
+const ACT_PAUSE = 2;
+const ACT_JUMP = 4;
+const ACT_FLY = 8;
+const ACT_MAP = 16;
+const ACT_LAND = 32;
+const ACT_MUTE = 64;
 
-const KEY_LEFT = ['ArrowLeft', 'KeyA'];
-const KEY_RIGHT = ['ArrowRight', 'KeyD'];
-const KEY_UP = ['ArrowUp', 'KeyW'];
-const KEY_DOWN = ['ArrowDown', 'KeyS'];
-const KEY_CONFIRM = ['Space', 'Enter'];
-const KEY_PAUSE = ['KeyP', 'Escape'];
-const KEY_SHORTCUT = ['KeyR', 'KeyC'];
-const KEY_MUTE = ['KeyM'];
+const KEYS_LEFT = ['ArrowLeft', 'KeyA'];
+const KEYS_RIGHT = ['ArrowRight', 'KeyD'];
+const KEYS_UP = ['ArrowUp', 'KeyW'];
+const KEYS_DOWN = ['ArrowDown', 'KeyS'];
+const KEYS_OK = ['Space', 'Enter'];
+const KEYS_PAUSE = ['KeyP', 'Escape'];
+const KEYS_JUMP = ['KeyR', 'KeyC'];
+const KEYS_MUTE = ['KeyM'];
 
 /** One input controller for the whole game. Attach it to the canvas. */
-class InputController {
+class ControlPad {
   constructor(canvas) {
     this.canvas = canvas;
     this.left = false;
     this.right = false;
     this.up = false;
     this.down = false;
-    this.actions = 0;
-    this.mouse = { x: FIELD.width / 2, y: FIELD.height / 2, inside: false };
+    this.queued = 0;
+    this.mouse = { px: PLAYFIELD.width / 2, py: PLAYFIELD.height / 2, within: false };
     this.click = null;
-    this.drillHeld = false;
-    const self = this;
+    this.drillDown = false;
+    const pad = this;
     window.addEventListener('keydown', (event) => {
-      if (KEY_LEFT.includes(event.code)) self.left = true;
-      else if (KEY_RIGHT.includes(event.code)) self.right = true;
-      else if (KEY_UP.includes(event.code)) self.up = true;
-      else if (KEY_DOWN.includes(event.code)) self.down = true;
-      else if (KEY_CONFIRM.includes(event.code)) {
-        if (!event.repeat) self.actions |= ACTION_CONFIRM;
-      } else if (KEY_PAUSE.includes(event.code)) {
-        if (!event.repeat) self.actions |= ACTION_PAUSE;
-      } else if (KEY_SHORTCUT.includes(event.code)) {
-        if (!event.repeat) self.actions |= ACTION_SHORTCUT;
+      if (KEYS_LEFT.includes(event.code)) pad.left = true;
+      else if (KEYS_RIGHT.includes(event.code)) pad.right = true;
+      else if (KEYS_UP.includes(event.code)) pad.up = true;
+      else if (KEYS_DOWN.includes(event.code)) pad.down = true;
+      else if (KEYS_OK.includes(event.code)) {
+        if (!event.repeat) pad.queued |= ACT_OK;
+      } else if (KEYS_PAUSE.includes(event.code)) {
+        if (!event.repeat) pad.queued |= ACT_PAUSE;
+      } else if (KEYS_JUMP.includes(event.code)) {
+        if (!event.repeat) pad.queued |= ACT_JUMP;
       } else if (event.code === 'Digit1') {
-        if (!event.repeat) self.actions |= ACTION_MODE_FLIGHT;
+        if (!event.repeat) pad.queued |= ACT_FLY;
       } else if (event.code === 'Digit2') {
-        if (!event.repeat) self.actions |= ACTION_MODE_CHART;
+        if (!event.repeat) pad.queued |= ACT_MAP;
       } else if (event.code === 'Digit3') {
-        if (!event.repeat) self.actions |= ACTION_MODE_SURFACE;
-      } else if (KEY_MUTE.includes(event.code)) {
-        if (!event.repeat) self.actions |= ACTION_MUTE;
+        if (!event.repeat) pad.queued |= ACT_LAND;
+      } else if (KEYS_MUTE.includes(event.code)) {
+        if (!event.repeat) pad.queued |= ACT_MUTE;
       } else return;
       event.preventDefault();
     });
     window.addEventListener('keyup', (event) => {
-      if (KEY_LEFT.includes(event.code)) self.left = false;
-      else if (KEY_RIGHT.includes(event.code)) self.right = false;
-      else if (KEY_UP.includes(event.code)) self.up = false;
-      else if (KEY_DOWN.includes(event.code)) self.down = false;
+      if (KEYS_LEFT.includes(event.code)) pad.left = false;
+      else if (KEYS_RIGHT.includes(event.code)) pad.right = false;
+      else if (KEYS_UP.includes(event.code)) pad.up = false;
+      else if (KEYS_DOWN.includes(event.code)) pad.down = false;
     });
     // A key released while the tab is hidden never sends keyup: let go of everything on blur.
     window.addEventListener('blur', () => {
-      self.left = false;
-      self.right = false;
-      self.up = false;
-      self.down = false;
+      pad.left = false;
+      pad.right = false;
+      pad.up = false;
+      pad.down = false;
     });
     canvas.addEventListener('pointermove', (event) => {
-      const p = self.toField(event.clientX, event.clientY);
-      self.mouse.x = p.x;
-      self.mouse.y = p.y;
-      self.mouse.inside = true;
+      const p = pad.toWorld(event.clientX, event.clientY);
+      pad.mouse.px = p.x;
+      pad.mouse.py = p.y;
+      pad.mouse.within = true;
     });
     canvas.addEventListener('pointerdown', (event) => {
-      const p = self.toField(event.clientX, event.clientY);
-      self.mouse.x = p.x;
-      self.mouse.y = p.y;
-      self.mouse.inside = true;
-      self.click = { x: p.x, y: p.y };
-      self.actions |= ACTION_CONFIRM;
-      self.drillHeld = true;
+      const p = pad.toWorld(event.clientX, event.clientY);
+      pad.mouse.px = p.x;
+      pad.mouse.py = p.y;
+      pad.mouse.within = true;
+      pad.click = { x: p.x, y: p.y };
+      pad.queued |= ACT_OK;
+      pad.drillDown = true;
     });
     window.addEventListener('pointerup', () => {
-      self.drillHeld = false;
+      pad.drillDown = false;
     });
     canvas.addEventListener('pointerleave', () => {
-      self.mouse.inside = false;
+      pad.mouse.within = false;
     });
   }
   /** Convert a client point to field coordinates (the canvas letterboxes the 1280x480 field). */
-  toField(clientX, clientY) {
+  toWorld(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / FIELD.width, rect.height / FIELD.height);
-    const ox = (rect.width - FIELD.width * scale) / 2;
-    const oy = (rect.height - FIELD.height * scale) / 2;
+    const scale = Math.min(rect.width / PLAYFIELD.width, rect.height / PLAYFIELD.height);
+    const ox = (rect.width - PLAYFIELD.width * scale) / 2;
+    const oy = (rect.height - PLAYFIELD.height * scale) / 2;
     return {
       x: (clientX - rect.left - ox) / scale,
       y: (clientY - rect.top - oy) / scale,
     };
   }
   /** Steering: -1/0/1 on each axis (left/right, up/down). */
-  steer() {
+  direction() {
     return {
       x: (this.right ? 1 : 0) - (this.left ? 1 : 0),
       y: (this.down ? 1 : 0) - (this.up ? 1 : 0),
     };
   }
   /** True while the drill is held (Down key or pointer held down). */
-  drilling() {
-    return this.down || this.drillHeld;
+  isDrilling() {
+    return this.down || this.drillDown;
   }
-  /** The one-shot presses since the last call, as ACTION_* flags. */
-  takeActions() {
-    const taken = this.actions;
-    this.actions = 0;
+  /** The one-shot presses since the last call, as ACT_* flags. */
+  takeQueued() {
+    const taken = this.queued;
+    this.queued = 0;
     return taken;
   }
   /** The last pointer click in field coordinates, or null; consuming clears it. */
-  takeClick() {
+  takeTap() {
     const c = this.click;
     this.click = null;
     return c;

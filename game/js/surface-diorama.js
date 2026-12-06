@@ -1,11 +1,12 @@
-// The surface diorama: the rover, the spline walker and the drill. The rover rides the terrain
-// spline through three drill nodes; drilling is a timed harmonic beam with sparks. No drawing
-// here — the rig is pure state and rules; renderer-surface.js paints it.
+// The surface diorama: rover, drill rig and geysers on one surveyed world. The rover rides
+// the terrain spline between three drill nodes; holding the drill fires a timed harmonic
+// beam with sparks. This file is pure state and rules — no drawing. The surface renderer
+// paints it from the rig's fields.
 
-/** The rover on the spline: position along the terrain, tilt from the tangent, drill state. */
-class RoverSplineWalker {
-  constructor(profile) {
-    this.profile = profile;
+/** The rover on the spline: where it is, where it is headed, how it leans on the slope. */
+class RoverCrawler {
+  constructor(terrain) {
+    this.profile = terrain;
     this.x = 120;
     this.targetX = 120;
     this.drilling = false;
@@ -17,42 +18,40 @@ class RoverSplineWalker {
     this.drilling = false;
     this.drillNode = -1;
   }
-  /** Ride toward a node (click or press 1/2/3). */
-  goToNode(index) {
+  /** Drive toward a node (click or press 1/2/3). */
+  driveTo(index) {
     const node = this.profile.nodes[index];
     if (node) this.targetX = node.x;
   }
-  /** One fixed step: ease toward the target along the spline. */
-  step(dt, steerX) {
+  /** One fixed step: ease toward the goal along the spline, clamping to the playfield. */
+  move(dt, steerX) {
     if (steerX !== 0) {
-      this.targetX = this.x + steerX * ROVER.speed * dt * 2;
-      this.targetX = Math.max(60, Math.min(FIELD.width - 60, this.targetX));
+      this.targetX = this.x + steerX * ROVER_TUNE.speed * dt * 2;
+      this.targetX = Math.max(60, Math.min(PLAYFIELD.width - 60, this.targetX));
     }
-    const dx = this.targetX - this.x;
-    const maxMove = ROVER.speed * dt;
-    this.x += Math.max(-maxMove, Math.min(maxMove, dx));
-    this.x = Math.max(60, Math.min(FIELD.width - 60, this.x));
+    const gap = this.targetX - this.x;
+    const cap = ROVER_TUNE.speed * dt;
+    this.x += Math.max(-cap, Math.min(cap, gap));
+    this.x = Math.max(60, Math.min(PLAYFIELD.width - 60, this.x));
   }
-  get y() {
-    return this.profile.heightAt(this.x);
+  get height() {
+    return this.profile.height(this.x);
   }
-  get angle() {
-    return this.profile.angleAt(this.x);
+  get tilt() {
+    return this.profile.slope(this.x);
   }
   /** The node under the rover, if any (within drill reach). */
-  nodeInReach() {
-    for (let i = 0; i < this.profile.nodes.length; i += 1) {
-      const n = this.profile.nodes[i];
-      if (!n.done && Math.abs(this.x - n.x) < 34) return i;
-    }
-    return -1;
+  nearbyNode() {
+    return this.profile.nodes.findIndex(
+      (n) => !n.done && Math.abs(this.x - n.x) < 34,
+    );
   }
 }
 
 /** The drill: a timed beam. Hold to drill; a node is spent when its progress reaches 1. */
-class DrillNodeController {
-  constructor(profile) {
-    this.profile = profile;
+class DrillUnit {
+  constructor(terrain) {
+    this.profile = terrain;
   }
   reset() {
     for (const n of this.profile.nodes) {
@@ -61,27 +60,27 @@ class DrillNodeController {
     }
   }
   /**
-   * One fixed step. Returns the node index that finished this step, or -1. `drilling` is true
-   * while the drill key (or pointer) is held.
+   * One fixed step. Returns the node index that finished this step, or -1. `drilling` is
+   * true while the drill key (or pointer) is held.
    */
-  step(dt, rover, drilling) {
-    const idx = rover.nodeInReach();
-    rover.drillNode = idx;
-    if (!drilling || idx < 0) return -1;
-    const node = this.profile.nodes[idx];
-    node.progress += dt / ROVER.drillSeconds;
+  run(dt, rover, drilling) {
+    const found = rover.nearbyNode();
+    rover.drillNode = found;
+    if (!drilling || found < 0) return -1;
+    const node = this.profile.nodes[found];
+    node.progress += dt / ROVER_TUNE.drillSeconds;
     if (node.progress >= 1) {
       node.progress = 1;
       node.done = true;
       // The node is spent: the rover is no longer drilling it. Clear the flag here so a
       // reader never sees a stale "drilling" state on a finished node.
       rover.drillNode = -1;
-      return idx;
+      return found;
     }
     return -1;
   }
   get doneCount() {
-    return this.profile.nodes.filter((n) => n.done).length;
+    return this.profile.nodes.reduce((acc, n) => acc + (n.done ? 1 : 0), 0);
   }
   get total() {
     return this.profile.nodes.length;
@@ -89,8 +88,8 @@ class DrillNodeController {
 }
 
 /**
- * The diorama rig: one surface (a survey world), its rover, its drill and its geysers. The rig
- * owns the surface rules; the app owns the mode switch.
+ * The diorama rig: one surface (a survey world), its rover, its drill and its geysers. The
+ * rig owns the surface rules; the app owns the mode switch.
  */
 class SurfaceDioramaRig {
   constructor(sector, worldId) {
@@ -98,9 +97,9 @@ class SurfaceDioramaRig {
     this.worldId = worldId;
     this.world = findWorld(sector, worldId);
     this.profile = sector.profiles[worldId];
-    this.rover = new RoverSplineWalker(this.profile);
-    this.drill = new DrillNodeController(this.profile);
-    this.strata = STRATA[worldId];
+    this.rover = new RoverCrawler(this.profile);
+    this.drill = new DrillUnit(this.profile);
+    this.strata = TERRAIN_SET[worldId];
     this.geyserHits = 0;
   }
   reset() {
@@ -114,38 +113,47 @@ class SurfaceDioramaRig {
     this.geyserHits = 0;
   }
   /**
-   * One fixed step. Returns an event string: 'drilled' (with node index), 'geyser' (rover hit),
-   * 'charted' (all nodes done), or ''.
+   * One fixed step. Returns an event string: 'drilled' (with node index), 'geyser' (rover
+   * hit), 'charted' (all nodes done), or ''.
    */
-  step(dt, steerX, drilling, rng) {
-    this.rover.step(dt, steerX);
+  advance(dt, steerX, drilling, rng) {
+    this.rover.move(dt, steerX);
     // Geysers cycle: idle, warning steam, eruption.
     for (const g of this.profile.geysers) {
       g.timer -= dt;
-      if (g.phase === 'idle' && g.timer <= 0) {
-        g.phase = 'warn';
-        g.phaseT = 1;
-      } else if (g.phase === 'warn') {
-        g.phaseT -= dt;
-        if (g.phaseT <= 0) {
-          g.phase = 'erupt';
-          g.phaseT = 1.2;
+      switch (g.phase) {
+        case 'idle':
+          if (g.timer <= 0) {
+            g.phase = 'warn';
+            g.phaseT = 1;
+          }
+          break;
+        case 'warn':
+          g.phaseT -= dt;
+          if (g.phaseT <= 0) {
+            g.phase = 'erupt';
+            g.phaseT = 1.2;
+          }
+          break;
+        case 'erupt': {
+          g.phaseT -= dt;
+          if (Math.abs(this.rover.x - g.x) < 26) {
+            this.geyserHits += 1;
+            g.phase = 'idle';
+            g.timer = 5 + rng.draw() * 2;
+            return 'geyser';
+          }
+          if (g.phaseT <= 0) {
+            g.phase = 'idle';
+            g.timer = 5 + rng.draw() * 2;
+          }
+          break;
         }
-      } else if (g.phase === 'erupt') {
-        g.phaseT -= dt;
-        if (Math.abs(this.rover.x - g.x) < 26) {
-          this.geyserHits += 1;
-          g.phase = 'idle';
-          g.timer = 5 + rng.next() * 2;
-          return 'geyser';
-        }
-        if (g.phaseT <= 0) {
-          g.phase = 'idle';
-          g.timer = 5 + rng.next() * 2;
-        }
+        default:
+          break;
       }
     }
-    const finished = this.drill.step(dt, this.rover, drilling);
+    const finished = this.drill.run(dt, this.rover, drilling);
     if (finished >= 0) {
       if (this.drill.doneCount === this.drill.total) return 'charted:' + finished;
       return 'drilled:' + finished;
