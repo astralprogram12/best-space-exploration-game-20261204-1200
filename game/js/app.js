@@ -1,8 +1,7 @@
 // HELIX DRIFT — app.js. The main loop, mode switching and the per-mode updates.
-// Modes: flight (thrust + gravity + trajectory arc), chart (sector map + fuel ring +
-// shortcut lane), surface (3-node spline diorama drill). Screens: title, play, paused,
-// over, complete. The HUD is DOM and identical in every mode; the canvas paints the
-// world underneath it.
+// Modes: flight (thrust + gravity + trajectory arc), chart (sector map + fuel ring + shortcut
+// lane), surface (3-node spline diorama drill). Screens: title, play, paused, over, complete.
+// The HUD is DOM and identical in every mode; the canvas paints the world underneath it.
 
 const canvas = document.getElementById('game');
 const statusEl = document.getElementById('status');
@@ -20,19 +19,31 @@ const seed = Number.isInteger(urlSeed) ? urlSeed : Math.floor(Math.random() * 42
 const MAX_FRAME = 0.25;
 
 /** Build a fresh game from a seed. */
-function createGame(seedNum) {
-  const sector = new StarSystemGenerator(seedNum).generate();
-  const st = new GameState();
-  const vessel = new ShipController();
-  const dice = createRng(seedNum ^ 0x9e3779b9);
-  const stock = createEntityPools();
-  return {
-    sector, state: st, ship: vessel, rng: dice,
-    asteroids: stock.asteroids, shards: stock.shards, fuelcells: stock.fuelcells,
-    surfaceRig: null, surfaceWorld: null, trajectory: [],
-    nearWorld: null, prompt: '', screen: 'title',
-    asteroidTimer: 0.5, shardTimer: 1, fuelTimer: 4, drillTickTimer: 0,
-  };
+function createGame(seedValue) {
+  const sector = new StarSystemGenerator(seedValue).generate();
+  const state = new GameState();
+  const ship = new ShipController();
+  const rng = createRng(seedValue ^ 0x9e3779b9);
+  const pools = createEntityPools();
+  const g = {};
+  g.sector = sector;
+  g.state = state;
+  g.ship = ship;
+  g.rng = rng;
+  g.asteroids = pools.asteroids;
+  g.shards = pools.shards;
+  g.fuelcells = pools.fuelcells;
+  g.surfaceRig = null;
+  g.surfaceWorld = null;
+  g.trajectory = [];
+  g.nearWorld = null;
+  g.prompt = '';
+  g.screen = 'title';
+  g.asteroidTimer = 0.5;
+  g.shardTimer = 1;
+  g.fuelTimer = 4;
+  g.drillTickTimer = 0;
+  return g;
 }
 
 const game = createGame(seed);
@@ -45,11 +56,15 @@ const chartView = new StarChartView(canvas);
 let best = readBest();
 
 function readBest() {
+  let stored = null;
   try {
-    return parseInt(window.localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+    stored = window.localStorage.getItem(BEST_KEY);
   } catch {
-    return 0;
+    stored = null;
   }
+  if (stored === null) return 0;
+  const n = parseInt(stored, 10);
+  return Number.isNaN(n) ? 0 : n;
 }
 
 function saveBest(value) {
@@ -71,31 +86,37 @@ function announce(message) {
 // ---------- mode switching ----------
 
 function nearestSurveyWorld() {
-  let found = null;
-  let nearest = Infinity;
-  for (const world of surveyWorlds(game.sector)) {
-    if (world.charted) continue;
-    const gap = Math.hypot(game.ship.x - world.x, game.ship.y - world.y);
-    if (gap < world.approachRadius && gap < nearest) {
-      nearest = gap;
-      found = world;
-    }
+  const worlds = surveyWorlds(game.sector);
+  let bestWorld = null;
+  let bestD = Infinity;
+  let i = 0;
+  while (i < worlds.length) {
+    const w = worlds[i];
+    i++;
+    if (w.charted) continue;
+    const d = Math.hypot(game.ship.x - w.x, game.ship.y - w.y);
+    if (d >= w.approachRadius) continue;
+    if (d >= bestD) continue;
+    bestD = d;
+    bestWorld = w;
   }
-  return found;
+  return bestWorld;
 }
 
 function landOn(world) {
+  const rig = new SurfaceDioramaRig(game.sector, world.id);
+  const landed = 'Landed on ' + world.name + ' — ' + world.kind;
   game.surfaceWorld = world;
-  game.surfaceRig = new SurfaceDioramaRig(game.sector, world.id);
+  game.surfaceRig = rig;
   game.state.mode = 'surface';
   game.state.ledger.refuel();
   audio.land();
-  game.state.log.add(game.state.elapsed, 'Landed on ' + world.name + ' — ' + world.kind);
+  game.state.log.add(game.state.elapsed, landed);
   announce('Landed on ' + world.name + '. Drill the three nodes.');
 }
 
 function liftOff() {
-  const departed = game.surfaceWorld;
+  const world = game.surfaceWorld;
   game.state.mode = 'flight';
   game.surfaceRig = null;
   game.surfaceWorld = null;
@@ -105,350 +126,511 @@ function liftOff() {
   game.nearWorld = null;
   game.state.ledger.refuel();
   audio.land();
-  if (departed) game.state.log.add(game.state.elapsed, 'Lifted off from ' + departed.name + ' — tanks full');
+  if (world) {
+    const msg = 'Lifted off from ' + world.name + ' — tanks full';
+    game.state.log.add(game.state.elapsed, msg);
+  }
   announce('Lifted off. Tanks full.');
 }
 
 /** Request a mode: flight, chart or surface. Returns true when the switch happened. */
 function requestMode(mode) {
-  const st = game.state;
-  if (st.mode === mode) return true;
-  if (mode === 'flight') {
-    if (st.mode === 'surface') {
-      if (game.surfaceWorld && !game.surfaceWorld.charted) {
-        game.prompt = 'Drill all 3 nodes to chart this world before lift-off';
-        return false;
+  const state = game.state;
+  if (state.mode === mode) return true;
+  switch (mode) {
+    case 'flight': {
+      if (state.mode === 'surface') {
+        if (game.surfaceWorld && !game.surfaceWorld.charted) {
+          game.prompt = 'Drill all 3 nodes to chart this world before lift-off';
+          return false;
+        }
+        liftOff();
+        return true;
       }
-      liftOff();
+      state.mode = 'flight';
       return true;
     }
-    st.mode = 'flight';
-    return true;
-  }
-  if (mode === 'chart') {
-    st.mode = 'chart';
-    return true;
-  }
-  if (mode === 'surface') {
-    const world = nearestSurveyWorld();
-    if (!world) {
-      game.prompt = 'Fly into a survey world’s ring to land';
-      return false;
+    case 'chart': {
+      state.mode = 'chart';
+      return true;
     }
-    landOn(world);
-    return true;
+    case 'surface': {
+      const world = nearestSurveyWorld();
+      if (!world) {
+        game.prompt = 'Fly into a survey world’s ring to land';
+        return false;
+      }
+      landOn(world);
+      return true;
+    }
+    default:
+      return false;
   }
-  return false;
 }
 
-function gameOver(cause) {
-  const st = game.state;
-  st.over = true;
-  st.overReason = cause;
+/** Keep the best survey score when the current one beats it. */
+function recordBest() {
+  const score = surveyScore();
+  if (score <= best) return;
+  best = score;
+  saveBest(best);
+}
+
+function gameOver(reason) {
+  const state = game.state;
+  state.over = true;
+  state.overReason = reason;
   game.screen = 'over';
   audio.over();
-  if (surveyScore() > best) {
-    best = surveyScore();
-    saveBest(best);
-  }
-  overTitle.textContent = cause;
-  overLines.textContent = 'ORE ' + st.ledger.ore + '   DATA ' + st.ledger.data + '   BEST ' + best;
+  recordBest();
+  overTitle.textContent = reason;
+  overLines.textContent = 'ORE ' + state.ledger.ore + '   DATA ' + state.ledger.data + '   BEST ' + best;
   overPanel.classList.add('show');
-  announce(cause + '. Ore ' + st.ledger.ore + ', data ' + st.ledger.data + '. Best ' + best + '.');
+  announce(reason + '. Ore ' + state.ledger.ore + ', data ' + state.ledger.data + '. Best ' + best + '.');
 }
 
 function completeGame() {
-  const st = game.state;
   game.screen = 'complete';
   audio.complete();
-  if (surveyScore() > best) {
-    best = surveyScore();
-    saveBest(best);
-  }
-  announce('Core charted. Ore ' + st.ledger.ore + ', data ' + st.ledger.data + '. Best ' + best + '.');
+  recordBest();
+  const state = game.state;
+  announce('Core charted. Ore ' + state.ledger.ore + ', data ' + state.ledger.data + '. Best ' + best + '.');
 }
 
 // ---------- per-mode updates ----------
 
+/** Advance one spawn timer by dt; spawn and re-arm when it fires. Returns the new timer. */
+function tickSpawner(timer, dt, interval, jitter, spawn) {
+  timer -= dt;
+  if (timer > 0) return timer;
+  spawn();
+  return timer + interval + game.rng.next() * jitter;
+}
+
+/** Advance the three spawn timers and spawn anything that is due. */
+function runSpawners(dt) {
+  game.asteroidTimer = tickSpawner(game.asteroidTimer, dt, ASTEROID.interval, ASTEROID.intervalJitter, spawnAsteroid);
+  game.shardTimer = tickSpawner(game.shardTimer, dt, SHARD.interval, SHARD.intervalJitter, spawnShard);
+  game.fuelTimer = tickSpawner(game.fuelTimer, dt, FUELCELL.interval, FUELCELL.intervalJitter, spawnFuelcell);
+}
+
+/** True when an asteroid has drifted off the playfield. */
+function asteroidOutOfBounds(a) {
+  if (a.x < -60) return true;
+  if (a.x > FIELD.width + 60) return true;
+  if (a.y < -60) return true;
+  return a.y > FIELD.height + 60;
+}
+
+/** Move the asteroids and resolve ship collisions. Returns 'over' when the hull is breached. */
+function runAsteroids(dt) {
+  const state = game.state;
+  const ship = game.ship;
+  const rocks = game.asteroids;
+  let i = 0;
+  while (i < rocks.length) {
+    const a = rocks[i];
+    i++;
+    if (!a.active) continue;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    a.rot += a.spin * dt;
+    if (asteroidOutOfBounds(a)) {
+      a.active = false;
+      continue;
+    }
+    const hit = Math.hypot(a.x - ship.x, a.y - ship.y) < a.r + SHIP.radius;
+    if (!hit) continue;
+    if (ship.invulnerable !== 0) continue;
+    a.active = false;
+    state.ledger.damage(1);
+    ship.invulnerable = SHIP.invulnerable;
+    audio.hit();
+    if (state.ledger.hull <= 0) return 'over';
+  }
+  return '';
+}
+
+/** Bob the shards and collect any the ship touches. */
+function runShards(dt) {
+  const state = game.state;
+  const ship = game.ship;
+  const shards = game.shards;
+  let i = 0;
+  while (i < shards.length) {
+    const s = shards[i];
+    i++;
+    if (!s.active) continue;
+    s.bob += dt * 2;
+    const d = Math.hypot(s.x - ship.x, s.y - ship.y);
+    if (d >= SHARD.radius + SHIP.radius) continue;
+    s.active = false;
+    state.ledger.addData(1);
+    audio.shard();
+    if (state.ledger.data === 1) state.log.add(state.elapsed, 'DATA shard recovered (+1 DATA)');
+    else if (state.ledger.data % 10 === 0) state.log.add(state.elapsed, 'DATA shard recovered (' + state.ledger.data + ' DATA)');
+  }
+}
+
+/** Bob the fuel cells and collect any the ship touches. */
+function runFuelcells(dt) {
+  const state = game.state;
+  const ship = game.ship;
+  const cells = game.fuelcells;
+  let i = 0;
+  while (i < cells.length) {
+    const f = cells[i];
+    i++;
+    if (!f.active) continue;
+    f.bob += dt * 2;
+    const d = Math.hypot(f.x - ship.x, f.y - ship.y);
+    if (d >= FUELCELL.radius + SHIP.radius) continue;
+    f.active = false;
+    state.ledger.addFuel(FUEL.cell);
+    audio.fuel();
+    state.log.add(state.elapsed, 'Fuel cell recovered (+' + FUEL.cell + ' FUEL)');
+  }
+}
+
+/** The relic: chart it on contact, opening the conduit. */
+function runRelic() {
+  const state = game.state;
+  const ship = game.ship;
+  const relic = game.sector.relic;
+  if (relic.found) return;
+  const d = Math.hypot(relic.x - ship.x, relic.y - ship.y);
+  const reach = relic.radius + SHIP.radius;
+  if (d >= reach) return;
+  relic.found = true;
+  game.sector.conduit.activate();
+  state.progress.relicFound = true;
+  state.ledger.addData(relic.data);
+  audio.relic();
+  state.log.add(state.elapsed, 'HELIX RELIC charted — shortcut open (+' + relic.data + ' DATA)');
+}
+
+/** The flight prompt line, from the nearest world / relic state. */
+function flightPrompt() {
+  const state = game.state;
+  const relic = game.sector.relic;
+  if (game.nearWorld) return 'PRESS [3] TO LAND ON ' + game.nearWorld.name;
+  if (relic.found) {
+    return state.progress.relicFound ? 'Press [R] for the relic shortcut jump' : '';
+  }
+  const d = Math.hypot(relic.x - game.ship.x, relic.y - game.ship.y);
+  return d < 150 ? 'HELIX RELIC near — fly closer to chart it' : '';
+}
+
+/** The relic shortcut jump, shared by flight and chart mode. */
+function fireShortcut(ship) {
+  const target = engageRelicShortcut(game.sector, ship, game.state.progress);
+  if (!target) return;
+  audio.shortcut();
+  game.state.log.add(game.state.elapsed, 'Shortcut jump — ' + target.name);
+}
+
+function tryShortcut(actions, ship) {
+  if (!(actions & ACTION_SHORTCUT)) return;
+  fireShortcut(ship);
+}
+
 function updateFlight(dt, steer, actions) {
-  const st = game.state;
+  const state = game.state;
   const ship = game.ship;
   if (input.mouse.inside) ship.aimAt(input.mouse.x, input.mouse.y);
-  const isBurning = ship.step(dt, steer, game.sector, true);
-  st.ledger.burnFuel((isBurning ? SHIP.fuelBurn : 0) * dt + FUEL.drain * dt);
-  if (st.ledger.fuel <= 0) {
+  const burning = ship.step(dt, steer, game.sector, true);
+  const burn = burning ? SHIP.fuelBurn : 0;
+  state.ledger.burnFuel(burn * dt + FUEL.drain * dt);
+  if (state.ledger.fuel <= 0) {
     gameOver('OUT OF FUEL');
     return;
   }
-  // Spawning.
-  game.asteroidTimer -= dt;
-  if (game.asteroidTimer <= 0) {
-    spawnAsteroid();
-    game.asteroidTimer += ASTEROID.interval + game.rng.next() * ASTEROID.intervalJitter;
+  runSpawners(dt);
+  const outcome = runAsteroids(dt);
+  if (outcome === 'over') {
+    gameOver('HULL BREACH');
+    return;
   }
-  game.shardTimer -= dt;
-  if (game.shardTimer <= 0) {
-    spawnShard();
-    game.shardTimer += SHARD.interval + game.rng.next() * SHARD.intervalJitter;
-  }
-  game.fuelTimer -= dt;
-  if (game.fuelTimer <= 0) {
-    spawnFuelcell();
-    game.fuelTimer += FUELCELL.interval + game.rng.next() * FUELCELL.intervalJitter;
-  }
-  // Asteroids.
-  for (const rock of game.asteroids) {
-    if (!rock.active) continue;
-    rock.x += rock.vx * dt;
-    rock.y += rock.vy * dt;
-    rock.rot += rock.spin * dt;
-    if (rock.x < -60 || rock.x > FIELD.width + 60 || rock.y < -60 || rock.y > FIELD.height + 60) {
-      rock.active = false;
-      continue;
-    }
-    if (Math.hypot(rock.x - ship.x, rock.y - ship.y) < rock.r + SHIP.radius && ship.invulnerable === 0) {
-      rock.active = false;
-      st.ledger.damage(1);
-      ship.invulnerable = SHIP.invulnerable;
-      audio.hit();
-      if (st.ledger.hull <= 0) {
-        gameOver('HULL BREACH');
-        return;
-      }
-    }
-  }
-  // Shards.
-  for (const shard of game.shards) {
-    if (!shard.active) continue;
-    shard.bob += dt * 2;
-    if (Math.hypot(shard.x - ship.x, shard.y - ship.y) < SHARD.radius + SHIP.radius) {
-      shard.active = false;
-      st.ledger.addData(1);
-      audio.shard();
-      if (st.ledger.data === 1) st.log.add(st.elapsed, 'DATA shard recovered (+1 DATA)');
-      else if (st.ledger.data % 10 === 0) st.log.add(st.elapsed, 'DATA shard recovered (' + st.ledger.data + ' DATA)');
-    }
-  }
-  // Fuel cells.
-  for (const cell of game.fuelcells) {
-    if (!cell.active) continue;
-    cell.bob += dt * 2;
-    if (Math.hypot(cell.x - ship.x, cell.y - ship.y) < FUELCELL.radius + SHIP.radius) {
-      cell.active = false;
-      st.ledger.addFuel(FUEL.cell);
-      audio.fuel();
-      st.log.add(st.elapsed, 'Fuel cell recovered (+' + FUEL.cell + ' FUEL)');
-    }
-  }
-  // The relic.
-  const relicSpot = game.sector.relic;
-  if (!relicSpot.found && Math.hypot(relicSpot.x - ship.x, relicSpot.y - ship.y) < relicSpot.radius + SHIP.radius) {
-    relicSpot.found = true;
-    game.sector.conduit.activate();
-    st.progress.relicFound = true;
-    st.ledger.addData(relicSpot.data);
-    audio.relic();
-    st.log.add(st.elapsed, 'HELIX RELIC charted — shortcut open (+' + relicSpot.data + ' DATA)');
-  }
+  runShards(dt);
+  runFuelcells(dt);
+  runRelic();
   // Approach ring + landing.
   game.nearWorld = nearestSurveyWorld();
   // Rev 5: in close-camera mode the predicted arc lifts over THESSAL's hero display
   // radius with a 4.5-unit crest — the exact value that threads the arc between the
   // hero's name tag and the disc (see flight-physics.js; probe-verified).
-  game.trajectory = computeTrajectoryArc(game.sector, ship, 40, 1 / 30,
-    game.closeFlightCam ? { thessal: THESSAL_HERO_R } : null,
-    game.closeFlightCam ? 4.5 : undefined);
+  const hero = game.closeFlightCam ? { thessal: THESSAL_HERO_R } : null;
+  const crest = game.closeFlightCam ? 4.5 : undefined;
+  game.trajectory = computeTrajectoryArc(game.sector, ship, 40, 1 / 30, hero, crest);
   // Prompt.
-  if (game.nearWorld) game.prompt = 'PRESS [3] TO LAND ON ' + game.nearWorld.name;
-  else if (!relicSpot.found && Math.hypot(relicSpot.x - ship.x, relicSpot.y - ship.y) < 150) game.prompt = 'HELIX RELIC near — fly closer to chart it';
-  else if (st.progress.relicFound) game.prompt = 'Press [R] for the relic shortcut jump';
-  else game.prompt = '';
+  game.prompt = flightPrompt();
   // Shortcut.
-  if (actions & ACTION_SHORTCUT) {
-    const dest = engageRelicShortcut(game.sector, ship, st.progress);
-    if (dest) {
-      audio.shortcut();
-      st.log.add(st.elapsed, 'Shortcut jump — ' + dest.name);
-    }
-  }
+  tryShortcut(actions, ship);
   if (actions & ACTION_MODE_SURFACE) requestMode('surface');
   if (actions & ACTION_MODE_CHART) requestMode('chart');
 }
 
+/** The world under a chart click, if any (within its radius + 24). */
+function chartClickTarget(click) {
+  const worlds = game.sector.worlds;
+  let hit = null;
+  let hitD = Infinity;
+  let i = 0;
+  while (i < worlds.length) {
+    const w = worlds[i];
+    i++;
+    const d = Math.hypot(click.x - w.x, click.y - w.y);
+    if (d >= w.r + 24) continue;
+    if (d >= hitD) continue;
+    hitD = d;
+    hit = w;
+  }
+  return hit;
+}
+
 function updateChart(dt, actions) {
-  const st = game.state;
   game.prompt = 'Click a world to read it  ·  [1] fly  ·  [3] land in a ring';
-  const tap = input.takeClick();
-  if (tap) {
-    let picked = null;
-    let nearest = Infinity;
-    for (const world of game.sector.worlds) {
-      const gap = Math.hypot(tap.x - world.x, tap.y - world.y);
-      if (gap < world.r + 24 && gap < nearest) {
-        nearest = gap;
-        picked = world;
-      }
-    }
-    if (picked) chartView.setTarget(picked);
+  const click = input.takeClick();
+  if (click) {
+    const hit = chartClickTarget(click);
+    if (hit) chartView.setTarget(hit);
   }
   if (actions & ACTION_MODE_FLIGHT) requestMode('flight');
   if (actions & ACTION_MODE_SURFACE) requestMode('surface');
-  if (actions & ACTION_SHORTCUT) {
-    const dest = engageRelicShortcut(game.sector, game.ship, st.progress);
-    if (dest) {
-      audio.shortcut();
-      st.log.add(st.elapsed, 'Shortcut jump — ' + dest.name);
+  tryShortcut(actions, game.ship);
+}
+
+/** The event kind of a surface-rig event string. */
+function surfaceEventKind(event) {
+  if (event.indexOf('drilled:') === 0) return 'drilled';
+  if (event.indexOf('charted:') === 0) return 'charted';
+  return event;
+}
+
+/** The relic-cache log line after a relic node is charted. */
+function logRelicCache(world) {
+  const state = game.state;
+  if (!state.progress.relicFound) {
+    state.progress.relicFound = true;
+    state.log.add(state.elapsed, 'HELIX RELIC charted — shortcut open (+' + RELIC.data + ' DATA)');
+    return;
+  }
+  const lines = {
+    thessal: 'RELIC RELAY synced — conduit boosted (+' + RELIC.data + ' DATA)',
+    orrok: 'CORE CIPHER unlocked — beacon locked (+' + RELIC.data + ' DATA)',
+  };
+  const line = lines[world.id] || 'RELIC CACHE synced — conduit boosted (+' + RELIC.data + ' DATA)';
+  state.log.add(state.elapsed, line);
+}
+
+/** Handle one surface-rig event string ('drilled:', 'charted:', 'geyser', ''). */
+function handleSurfaceEvent(event, rig) {
+  const state = game.state;
+  const kind = surfaceEventKind(event);
+  switch (kind) {
+    case 'drilled': {
+      const idx = parseInt(event.slice(8), 10);
+      const node = rig.profile.nodes[idx];
+      state.ledger.addOre(node.ore);
+      audio.nodeDone();
+      state.log.add(state.elapsed, 'Drilled ' + node.ore + ' ' + rig.world.oreName + ' at ' + rig.world.name);
+      return '';
     }
+    case 'charted': {
+      const idx = parseInt(event.slice(8), 10);
+      const node = rig.profile.nodes[idx];
+      if (node.ore > 0) state.ledger.addOre(node.ore);
+      const world = rig.world;
+      world.charted = true;
+      state.progress.chartWorld(world.id);
+      audio.nodeDone();
+      state.log.add(state.elapsed, world.name + ' CHARTED — ' + world.find);
+      if (node.id === 'relic') {
+        // The relic cache: the first world opens the shortcut; later worlds log distinct
+        // discoveries, so the log never repeats the same line across the survey.
+        game.sector.relic.found = true;
+        game.sector.conduit.activate();
+        state.ledger.addData(RELIC.data);
+        audio.relic();
+        logRelicCache(world);
+      }
+      if (state.progress.complete) completeGame();
+      return '';
+    }
+    case 'geyser': {
+      state.ledger.damage(1);
+      game.ship.invulnerable = SHIP.invulnerable;
+      audio.hit();
+      if (state.ledger.hull <= 0) return 'over';
+      return '';
+    }
+    default:
+      return '';
   }
 }
 
-function updateSurface(dt, steer, actions, drilling) {
-  const st = game.state;
-  const rig = game.surfaceRig;
-  if (!rig) {
-    st.mode = 'flight';
+/** Ride the rover to the drill node under a surface click, if any. */
+function surfaceClickRide(click, rig) {
+  const nodes = rig.profile.nodes;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const dx = Math.abs(click.x - n.x);
+    if (dx >= 40) continue;
+    const dy = Math.abs(click.y - rig.profile.heightAt(n.x));
+    if (dy >= 60) continue;
+    rig.rover.goToNode(i);
     return;
   }
-  const outcome = rig.step(dt, steer.x, drilling, game.rng);
-  // Drill tick sound while the beam is on.
-  if (rig.rover.drillNode >= 0) {
-    game.drillTickTimer -= dt;
-    if (game.drillTickTimer <= 0) {
-      audio.drillTick();
-      game.drillTickTimer = 0.15;
-    }
+}
+
+/** The drill-tick sound while the beam is on. */
+function tickDrillSound(dt, rig) {
+  if (rig.rover.drillNode < 0) return;
+  game.drillTickTimer -= dt;
+  if (game.drillTickTimer > 0) return;
+  audio.drillTick();
+  game.drillTickTimer = 0.15;
+}
+
+/** The surface prompt line, from the rig state. */
+function surfacePrompt(rig) {
+  if (rig.world.charted) return 'NODE CHARTED — press SPACE to lift off';
+  if (rig.rover.drillNode >= 0) return 'DRILLING… hold SPACE / pointer';
+  return 'Click a node or press 1 / 2 / 3 to ride  ·  hold SPACE to drill';
+}
+
+function updateSurface(dt, steer, actions, drilling) {
+  const state = game.state;
+  const rig = game.surfaceRig;
+  if (!rig) {
+    state.mode = 'flight';
+    return;
   }
-  if (outcome.indexOf('drilled:') === 0) {
-    const slot = parseInt(outcome.slice(8), 10);
-    const target = rig.profile.nodes[slot];
-    st.ledger.addOre(target.ore);
-    audio.nodeDone();
-    st.log.add(st.elapsed, 'Drilled ' + target.ore + ' ' + rig.world.oreName + ' at ' + rig.world.name);
-  } else if (outcome.indexOf('charted:') === 0) {
-    const slot = parseInt(outcome.slice(8), 10);
-    const target = rig.profile.nodes[slot];
-    if (target.ore > 0) st.ledger.addOre(target.ore);
-    const world = rig.world;
-    world.charted = true;
-    st.progress.chartWorld(world.id);
-    audio.nodeDone();
-    st.log.add(st.elapsed, world.name + ' CHARTED — ' + world.find);
-    if (target.id === 'relic') {
-      // The relic cache: the first world opens the shortcut; later worlds log distinct
-      // discoveries, so the log never repeats the same line across the survey.
-      game.sector.relic.found = true;
-      game.sector.conduit.activate();
-      st.ledger.addData(RELIC.data);
-      audio.relic();
-      if (!st.progress.relicFound) {
-        st.progress.relicFound = true;
-        st.log.add(st.elapsed, 'HELIX RELIC charted — shortcut open (+' + RELIC.data + ' DATA)');
-      } else if (world.id === 'thessal') {
-        st.log.add(st.elapsed, 'RELIC RELAY synced — conduit boosted (+' + RELIC.data + ' DATA)');
-      } else if (world.id === 'orrok') {
-        st.log.add(st.elapsed, 'CORE CIPHER unlocked — beacon locked (+' + RELIC.data + ' DATA)');
-      } else {
-        st.log.add(st.elapsed, 'RELIC CACHE synced — conduit boosted (+' + RELIC.data + ' DATA)');
-      }
-    }
-    if (st.progress.complete) completeGame();
-  } else if (outcome === 'geyser') {
-    st.ledger.damage(1);
-    game.ship.invulnerable = SHIP.invulnerable;
-    audio.hit();
-    if (st.ledger.hull <= 0) {
-      gameOver('HULL BREACH');
-      return;
-    }
+  const event = rig.step(dt, steer.x, drilling, game.rng);
+  // Drill tick sound while the beam is on.
+  tickDrillSound(dt, rig);
+  const outcome = handleSurfaceEvent(event, rig);
+  if (outcome === 'over') {
+    gameOver('HULL BREACH');
+    return;
   }
   // Click a drill node to ride to it.
-  const tap = input.takeClick();
-  if (tap) {
-    for (let k = 0; k < rig.profile.nodes.length; k += 1) {
-      const node = rig.profile.nodes[k];
-      if (Math.abs(tap.x - node.x) < 40 && Math.abs(tap.y - rig.profile.heightAt(node.x)) < 60) {
-        rig.rover.goToNode(k);
-        break;
-      }
+  const click = input.takeClick();
+  if (click) surfaceClickRide(click, rig);
+  // Digit keys 1/2/3 ride the rover to nodes 1/2/3; SPACE lifts off once charted.
+  const rides = [
+    [ACTION_MODE_FLIGHT, 0],
+    [ACTION_MODE_CHART, 1],
+    [ACTION_MODE_SURFACE, 2],
+  ];
+  for (const [action, node] of rides) {
+    if (actions & action) {
+      rig.rover.goToNode(node);
+      break;
     }
   }
-  // Digit keys 1/2/3 ride the rover to nodes 1/2/3; SPACE lifts off once charted.
-  if (actions & ACTION_MODE_FLIGHT) rig.rover.goToNode(0);
-  else if (actions & ACTION_MODE_CHART) rig.rover.goToNode(1);
-  else if (actions & ACTION_MODE_SURFACE) rig.rover.goToNode(2);
   if (actions & ACTION_CONFIRM && rig.world.charted) liftOff();
   // Prompt.
-  if (rig.world.charted) game.prompt = 'NODE CHARTED — press SPACE to lift off';
-  else if (rig.rover.drillNode >= 0) game.prompt = 'DRILLING… hold SPACE / pointer';
-  else game.prompt = 'Click a node or press 1 / 2 / 3 to ride  ·  hold SPACE to drill';
+  game.prompt = surfacePrompt(rig);
 }
 
 // ---------- screens ----------
 
-function startGame() {
-  const rebuilt = createGame(seed);
-  Object.assign(game, rebuilt);
-  game.screen = 'play';
+/** Hide the title and game-over panels. */
+function hidePanels() {
   titlePanel.classList.remove('show');
   overPanel.classList.remove('show');
+}
+
+function startGame() {
+  const fresh = createGame(seed);
+  Object.assign(game, fresh);
+  game.screen = 'play';
+  hidePanels();
   announce('Survey launched. Chart the three worlds.');
 }
 
 function showTitle() {
+  const bestText = 'BEST ' + best;
   game.screen = 'title';
   titlePanel.classList.add('show');
-  bestLine.textContent = 'BEST ' + best;
+  bestLine.textContent = bestText;
   announce('Helix Drift. Press Space or click to launch the survey.');
 }
 
 // ---------- main loop ----------
 
-let acc = 0;
-let prev = 0;
-let held = false;
+let accumulator = 0;
+let last = 0;
+let paused = false;
+
+/** Pause the game. */
+function pauseGame() {
+  paused = true;
+  game.screen = 'paused';
+  announce('Paused.');
+}
+
+/** Resume the game. */
+function resumeGame() {
+  paused = false;
+  game.screen = 'play';
+  announce('Playing.');
+}
+
+/** The title screen: the ship cruises gently across the sector on its own. */
+function frameTitle(actions) {
+  game.state.elapsed += STEP;
+  game.ship.x += 14 * STEP;
+  game.ship.angle = 0;
+  if (game.ship.x > FIELD.width - 40) game.ship.x = 40;
+  if (actions & ACTION_CONFIRM) startGame();
+}
+
+/** The play screen: step the simulation on the accumulator. */
+function framePlay(actions) {
+  if (actions & ACTION_PAUSE) {
+    pauseGame();
+    return;
+  }
+  // One-shot actions go to the first step only, so a mode switch is never applied twice.
+  let stepped = false;
+  while (accumulator >= STEP) {
+    stepGame(stepped ? 0 : actions);
+    stepped = true;
+    accumulator -= STEP;
+  }
+}
+
+/** The paused screen: wait for P or confirm to resume. */
+function framePaused(actions) {
+  accumulator = 0;
+  if (actions & (ACTION_PAUSE | ACTION_CONFIRM)) resumeGame();
+}
+
+/** The over / complete screens: wait for confirm to restart. */
+function frameEnded(actions) {
+  accumulator = 0;
+  if (actions & ACTION_CONFIRM) startGame();
+}
 
 function frame(now) {
   // Step mode holds the loop: the simulation advances only when stepped from outside
   // (a deterministic replay driver), so the loop never races an external driver.
   if (game.stepMode) return;
   requestAnimationFrame(frame);
-  if (!prev) prev = now;
-  acc += Math.min((now - prev) / 1000, MAX_FRAME);
-  prev = now;
+  if (!last) last = now;
+  accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+  last = now;
   const actions = input.takeActions();
   if (actions & ACTION_MUTE) audio.toggleMute();
   audio.ensure();
-  if (game.screen === 'title') {
-    // The title backdrop: the ship cruises gently across the sector on its own.
-    game.state.elapsed += STEP;
-    game.ship.x = game.ship.x + 14 * STEP;
-    game.ship.angle = 0;
-    if (game.ship.x > FIELD.width - 40) game.ship.x = 40;
-    if (actions & ACTION_CONFIRM) startGame();
-  } else if (game.screen === 'play') {
-    if (actions & ACTION_PAUSE) {
-      held = true;
-      game.screen = 'paused';
-      announce('Paused.');
-    } else {
-      // One-shot actions go to the first step only, so a mode switch is never applied twice.
-      let first = true;
-      while (acc >= STEP) {
-        stepGame(first ? actions : 0);
-        first = false;
-        acc -= STEP;
-      }
-    }
-  } else if (game.screen === 'paused') {
-    acc = 0;
-    if (actions & (ACTION_PAUSE | ACTION_CONFIRM)) {
-      held = false;
-      game.screen = 'play';
-      announce('Playing.');
-    }
-  } else if (game.screen === 'over' || game.screen === 'complete') {
-    acc = 0;
-    if (actions & ACTION_CONFIRM) startGame();
+  switch (game.screen) {
+    case 'title': frameTitle(actions); break;
+    case 'play': framePlay(actions); break;
+    case 'paused': framePaused(actions); break;
+    case 'over':
+    case 'complete': frameEnded(actions); break;
   }
   drawGame();
   hud.sync(game);
@@ -456,34 +638,47 @@ function frame(now) {
 }
 
 function stepGame(actions) {
-  const st = game.state;
-  st.elapsed += STEP;
+  const state = game.state;
+  state.elapsed += STEP;
   const steer = input.steer();
-  if (st.mode === 'flight') updateFlight(STEP, steer, actions);
-  else if (st.mode === 'chart') updateChart(STEP, actions);
-  else if (st.mode === 'surface') updateSurface(STEP, steer, actions, input.drilling());
+  switch (state.mode) {
+    case 'flight': updateFlight(STEP, steer, actions); break;
+    case 'chart': updateChart(STEP, actions); break;
+    case 'surface': updateSurface(STEP, steer, actions, input.drilling()); break;
+  }
+}
+
+/** Paint the world for the current mode. */
+function drawWorld(ctx, state) {
+  if (state.mode === 'surface' && game.surfaceRig) {
+    surfaceRenderer.draw(game);
+    return;
+  }
+  if (state.mode === 'chart') {
+    chartView.draw(ctx, game.sector, game.ship, state.ledger, state.progress, state.elapsed);
+    return;
+  }
+  spaceRenderer.draw(game);
 }
 
 function drawGame() {
-  const c = canvas.getContext('2d');
-  const st = game.state;
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.fillStyle = PALETTE.backdrop;
-  c.fillRect(0, 0, canvas.width, canvas.height);
-  const zoom = Math.min(canvas.width / FIELD.width, canvas.height / FIELD.height);
-  const offX = (canvas.width - FIELD.width * zoom) / 2;
-  const offY = (canvas.height - FIELD.height * zoom) / 2;
-  c.setTransform(zoom, 0, 0, zoom, offX, offY);
-  if (st.mode === 'surface' && game.surfaceRig) surfaceRenderer.draw(game);
-  else if (st.mode === 'chart') chartView.draw(c, game.sector, game.ship, st.ledger, st.progress, st.elapsed);
-  else spaceRenderer.draw(game);
+  const ctx = canvas.getContext('2d');
+  const state = game.state;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = PALETTE.backdrop;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const scale = Math.min(canvas.width / FIELD.width, canvas.height / FIELD.height);
+  const ox = (canvas.width - FIELD.width * scale) / 2;
+  const oy = (canvas.height - FIELD.height * scale) / 2;
+  ctx.setTransform(scale, 0, 0, scale, ox, oy);
+  drawWorld(ctx, state);
   if (game.screen === 'paused') {
-    c.fillStyle = 'rgba(4,6,12,0.55)';
-    c.fillRect(0, 0, FIELD.width, FIELD.height);
-    c.font = `26px ${FONT}`;
-    c.fillStyle = PALETTE.text;
-    c.textAlign = 'center';
-    c.fillText('PAUSED — press P to resume', FIELD.width / 2, FIELD.height / 2);
+    ctx.fillStyle = 'rgba(4,6,12,0.55)';
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    ctx.font = '26px ' + FONT;
+    ctx.fillStyle = PALETTE.text;
+    ctx.textAlign = 'center';
+    ctx.fillText('PAUSED — press P to resume', FIELD.width / 2, FIELD.height / 2);
   }
 }
 
@@ -504,22 +699,18 @@ resizeCanvas();
 window.addEventListener('resize', resizeCanvas);
 
 // HUD mode buttons (the DOM switcher mirrors keys 1/2/3).
-document.getElementById('hud-mode-flight').addEventListener('click', () => {
-  if (game.screen === 'play') requestMode('flight');
-});
-document.getElementById('hud-mode-chart').addEventListener('click', () => {
-  if (game.screen === 'play') requestMode('chart');
-});
-document.getElementById('hud-mode-surface').addEventListener('click', () => {
-  if (game.screen === 'play') requestMode('surface');
-});
+const modeButtons = [
+  ['hud-mode-flight', 'flight'],
+  ['hud-mode-chart', 'chart'],
+  ['hud-mode-surface', 'surface'],
+];
+for (const [id, mode] of modeButtons) {
+  document.getElementById(id).addEventListener('click', () => {
+    if (game.screen === 'play') requestMode(mode);
+  });
+}
 document.getElementById('hud-relic').addEventListener('click', () => {
-  if (game.screen !== 'play') return;
-  const dest = engageRelicShortcut(game.sector, game.ship, game.state.progress);
-  if (dest) {
-    audio.shortcut();
-    game.state.log.add(game.state.elapsed, 'Shortcut jump — ' + dest.name);
-  }
+  if (game.screen === 'play') fireShortcut(game.ship);
 });
 
 showTitle();

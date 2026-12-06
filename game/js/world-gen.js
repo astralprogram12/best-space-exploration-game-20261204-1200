@@ -1,23 +1,13 @@
-// World generation: the sector, its worlds, the relic conduit and the surface-diorama
-// spline. Everything is built from the seed, so the same seed always builds the same sector.
+// World generation: the sector, its worlds, the relic conduit and the surface-diomara spline.
+// Everything is built from the seed, so the same seed always builds the same sector.
 
 /** One world on the chart: a fixed body with a gravity well, a charted ring and a survey flag. */
 class PlanetBody {
   constructor(def) {
-    const { id, name, kind, x, y, r, color, dark, gravity, survey } = def;
-    this.id = id;
-    this.name = name;
-    this.kind = kind;
-    this.x = x;
-    this.y = y;
-    this.r = r;
-    this.color = color;
-    this.dark = dark;
-    this.gravity = gravity;
-    this.survey = survey;
+    Object.assign(this, def);
+    this.charted = false;
     this.find = def.find || '';
     this.oreName = def.oreName || '';
-    this.charted = false;
   }
   /** The approach ring radius: close enough to land (survey worlds) or to read the readout. */
   get approachRadius() {
@@ -25,38 +15,43 @@ class PlanetBody {
   }
 }
 
-/** The Ancient Phase Conduit (Relic Shortcut): a dashed slipway from the outer survey
- *  worlds through the Relic to the Core. Solid gold once the relic is found. */
+/** The Ancient Phase Conduit (Relic Shortcut): a dashed slipway from the outer survey worlds
+ *  through the Relic to the Core. Solid gold once the relic is found. */
 class RelicConduit {
   constructor() {
     this.points = CONDUIT_POINTS.map((p) => ({ x: p.x, y: p.y }));
     this.active = false;
   }
-  activate() { this.active = true; }
+  activate() {
+    this.active = true;
+  }
   /** The conduit's midpoint, for the label. */
   midpoint() {
-    const first = this.points[0];
-    const mid = this.points[1];
-    const last = this.points[2];
-    return {
-      x: 0.25 * first.x + 0.5 * mid.x + 0.25 * last.x,
-      y: 0.25 * first.y + 0.5 * mid.y + 0.25 * last.y,
-    };
+    const p0 = this.points[0];
+    const p1 = this.points[1];
+    const p2 = this.points[2];
+    const mx = 0.25 * p0.x + 0.5 * p1.x + 0.25 * p2.x;
+    const my = 0.25 * p0.y + 0.5 * p1.y + 0.25 * p2.y;
+    return { x: mx, y: my };
   }
 }
 
-/** The surface diorama's terrain spline: a Catmull-Rom curve through three drill nodes,
- *  with three geological strata stacked under it. One profile per survey world. */
+/** The surface diorama's terrain spline: a Catmull-Rom curve through three drill nodes, with
+ *  three geological strata stacked under it. One profile per survey world. */
 class SplineProfile {
   constructor(worldId, rng) {
     this.worldId = worldId;
     const base = 300;
     // Three drill nodes along the spline, at fixed stations with a seeded wobble.
-    this.nodes = DRILL_NODES.map((spec, k) => {
-      const nx = 220 + k * 420 + rng.range(-30, 30);
-      const ny = base + (k === 1 ? 46 : -20) + rng.range(-12, 12);
-      return { id: spec.id, name: spec.name, kind: spec.kind, ore: spec.ore, x: nx, y: ny, done: false, progress: 0 };
-    });
+    this.nodes = [];
+    let i = 0;
+    while (i < DRILL_NODES.length) {
+      const def = DRILL_NODES[i];
+      const x = 220 + i * 420 + rng.range(-30, 30);
+      const y = base + (i === 1 ? 46 : -20) + rng.range(-12, 12);
+      this.nodes.push({ id: def.id, name: def.name, kind: def.kind, ore: def.ore, x, y, done: false, progress: 0 });
+      i++;
+    }
     // Control points for the terrain curve (the spline passes through the nodes).
     this.controls = [
       { x: 40, y: base + 10 },
@@ -74,29 +69,51 @@ class SplineProfile {
   /** Sample the terrain height at x (Catmull-Rom through the control points). */
   heightAt(x) {
     const pts = this.controls;
+    const last = pts.length - 1;
     if (x <= pts[0].x) return pts[0].y;
-    if (x >= pts[pts.length - 1].x) return pts[pts.length - 1].y;
-    let seg = 0;
-    while (seg < pts.length - 2 && pts[seg + 1].x < x) seg += 1;
-    const a = pts[Math.max(0, seg - 1)];
-    const b = pts[seg];
-    const c = pts[seg + 1];
-    const d = pts[Math.min(pts.length - 1, seg + 2)];
-    const u = (x - b.x) / (c.x - b.x || 1);
-    const u2 = u * u;
-    const u3 = u2 * u;
-    return 0.5 * (2 * b.y + (-a.y + c.y) * u + (2 * a.y - 5 * b.y + 4 * c.y - d.y) * u2 + (-a.y + 3 * b.y - 3 * c.y + d.y) * u3);
+    if (x >= pts[last].x) return pts[last].y;
+    let s = 0;
+    while (s < last - 1 && pts[s + 1].x < x) s += 1;
+    const p0 = pts[Math.max(0, s - 1)];
+    const p1 = pts[s];
+    const p2 = pts[s + 1];
+    const p3 = pts[Math.min(last, s + 2)];
+    const t = (x - p1.x) / (p2.x - p1.x || 1);
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const a = 2 * p1.y;
+    const b = (-p0.y + p2.y) * t;
+    const c = (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2;
+    const d = (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3;
+    return 0.5 * (a + b + c + d);
   }
   /** The spline tangent angle at x, for the rover's tilt. */
   angleAt(x) {
-    const left = this.heightAt(Math.max(0, x - 8));
-    const right = this.heightAt(Math.min(FIELD.width, x + 8));
-    return Math.atan2(right - left, 16);
+    const lo = this.heightAt(Math.max(0, x - 8));
+    const hi = this.heightAt(Math.min(FIELD.width, x + 8));
+    return Math.atan2(hi - lo, 16);
   }
 }
 
-/** Builds the whole sector from a seed: worlds, the relic, the conduit, the starfield and
- *  the surface profiles for the three survey worlds. */
+/** Build the starfield: fixed stars from a seeded generator, so the same seed always builds
+ *  the same sky. */
+function buildStars(rng) {
+  const stars = [];
+  let i = 0;
+  while (i < 150) {
+    stars.push({
+      x: rng.range(0, FIELD.width),
+      y: rng.range(0, FIELD.height),
+      r: 0.6 + rng.next() * 1.6,
+      tw: rng.range(0, Math.PI * 2),
+    });
+    i++;
+  }
+  return stars;
+}
+
+/** Builds the whole sector from a seed: worlds, the relic, the conduit, the starfield and the
+ *  surface profiles for the three survey worlds. */
 class StarSystemGenerator {
   constructor(seed) {
     this.seed = seed;
@@ -106,18 +123,13 @@ class StarSystemGenerator {
     const worlds = WORLDS.map((def) => new PlanetBody(def));
     const relic = { x: RELIC.x, y: RELIC.y, radius: RELIC.radius, data: RELIC.data, found: false };
     const conduit = new RelicConduit();
-    const stars = [];
-    for (let i = 0; i < 150; i += 1) {
-      stars.push({
-        x: this.rng.range(0, FIELD.width),
-        y: this.rng.range(0, FIELD.height),
-        r: 0.6 + this.rng.next() * 1.6,
-        tw: this.rng.range(0, Math.PI * 2),
-      });
-    }
+    const stars = buildStars(this.rng);
     const profiles = {};
-    for (const id of ['velmira', 'thessal', 'orrok']) {
-      profiles[id] = new SplineProfile(id, this.rng);
+    const ids = ['velmira', 'thessal', 'orrok'];
+    let i = 0;
+    while (i < ids.length) {
+      profiles[ids[i]] = new SplineProfile(ids[i], this.rng);
+      i++;
     }
     return { worlds, relic, conduit, stars, profiles, seed: this.seed };
   }
@@ -125,11 +137,10 @@ class StarSystemGenerator {
 
 /** Find a world by id in a generated sector. */
 function findWorld(sector, id) {
-  for (const world of sector.worlds) if (world.id === id) return world;
-  return null;
+  return sector.worlds.find((w) => w.id === id) || null;
 }
 
 /** The survey worlds only, in chart order. */
 function surveyWorlds(sector) {
-  return sector.worlds.filter((world) => world.survey);
+  return sector.worlds.filter((w) => w.survey);
 }

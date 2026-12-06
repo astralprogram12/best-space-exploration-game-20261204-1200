@@ -1,43 +1,42 @@
-// Deterministic randomness for the survey: a Mulberry32 generator plus a coordinate hash.
-// One seed always rebuilds the same sector, so any survey can be replayed exactly.
+// Seeded randomness for HELIX DRIFT: Mulberry32 plus a coordinate hash. A fixed seed
+// always rebuilds the same sector, so a survey replays exactly. No Math.random here —
+// every random draw flows through the seeded generator or the coordinate hash.
 
-/** Mulberry32 in a small wrapper. `next()` yields floats in [0, 1). */
-class MulberryRng {
-  constructor(seedValue) {
-    this.word = seedValue | 0;
+/** Build a generator from a seed. The returned object carries the draw methods. */
+function createRng(seed) {
+  let a = seed | 0;
+  // Mulberry32 core: advance the state, then mix it into a float in [0, 1).
+  function next() {
+    a = (a + 0x6d2b79f5) | 0;
+    const mixed = Math.imul(a ^ (a >>> 15), 1 | a);
+    const folded = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((folded ^ (folded >>> 14)) >>> 0) / 4294967296;
   }
-  next() {
-    this.word = (this.word + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(this.word ^ (this.word >>> 15), 1 | this.word);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  }
-  /** A float in [low, high). */
-  range(low, high) {
-    return low + this.next() * (high - low);
-  }
-  /** A whole number in [low, high]. */
-  int(low, high) {
-    return Math.floor(this.range(low, high + 1));
-  }
-  /** One entry chosen from a list. */
-  pick(list) {
-    return list[Math.floor(this.next() * list.length)];
-  }
-}
-
-/** Build a generator from a seed. */
-function createRng(seedValue) {
-  return new MulberryRng(seedValue);
+  return {
+    next,
+    /** A float in [min, max). */
+    range(min, max) {
+      return min + next() * (max - min);
+    },
+    /** An integer in [min, max]. */
+    int(min, max) {
+      return Math.floor(range(min, max + 1));
+    },
+    /** Pick one element of an array. */
+    pick(array) {
+      return array[Math.floor(next() * array.length)];
+    },
+  };
 }
 
 /**
- * A coordinate hash into [0, 1): same pair of integers, same result, no stored state.
- * Drives per-spot details (star twinkle, ground speckle) that must not depend on call order.
+ * Deterministic hash of two integer coordinates into [0, 1). Same inputs, same output,
+ * no RNG state — per-sector details (star twinkle, speckle) that must not depend on
+ * call order.
  */
-function hash2(cx, cy) {
-  let h = (cx * 374761393 + cy * 668265263) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h = h ^ (h >>> 16);
-  return (h >>> 0) / 4294967296;
+function hash2(x, y) {
+  const mixed = (x * 374761393 + y * 668265263) | 0;
+  const folded = Math.imul(mixed ^ (mixed >>> 13), 1274126177);
+  const out = folded ^ (folded >>> 16);
+  return (out >>> 0) / 4294967296;
 }

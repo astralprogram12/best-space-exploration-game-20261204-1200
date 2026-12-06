@@ -23,29 +23,20 @@ function displayRadius(world, close) {
   return close && world.id === 'thessal' ? THESSAL_HERO_R : world.r;
 }
 
-/** The ship dart outline, nose first: shared by the chart icon and the flight ship. */
-const SHIP_DART = [[18, 0], [-10, -10], [-14, -4], [-14, 4], [-10, 10]];
-
-/** Trace the dart outline into the current path. */
-function traceDart(c) {
-  c.moveTo(SHIP_DART[0][0], SHIP_DART[0][1]);
-  for (let k = 1; k < SHIP_DART.length; k += 1) c.lineTo(SHIP_DART[k][0], SHIP_DART[k][1]);
-  c.closePath();
-}
-
 /** Soft nebula wash: two radial blobs over the deep-space gradient. */
-function drawNebulaWash(c) {
-  const puffs = [
+function drawNebulaWash(ctx) {
+  const blobs = [
     [220, 380, 260, PALETTE.nebula1],
     [1020, 90, 240, PALETTE.nebula2],
     [640, 420, 300, PALETTE.nebula1],
   ];
-  for (const [bx, by, br, tint] of puffs) {
-    const wash = c.createRadialGradient(bx, by, 0, bx, by, br);
-    wash.addColorStop(0, tint);
-    wash.addColorStop(1, 'rgba(4, 6, 12, 0)');
-    c.fillStyle = wash;
-    c.fillRect(bx - br, by - br, br * 2, br * 2);
+  for (let i = 0; i < blobs.length; i++) {
+    const b = blobs[i];
+    const g = ctx.createRadialGradient(b[0], b[1], 0, b[0], b[1], b[2]);
+    g.addColorStop(0, b[3]);
+    g.addColorStop(1, 'rgba(4,6,12,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2);
   }
 }
 
@@ -53,16 +44,31 @@ function drawNebulaWash(c) {
  *  brightness (the close flight camera dims the field so the big planets and the ship carry
  *  the frame, which also trims PNG entropy). `stride` draws every nth star (the completed
  *  Core frame uses stride 2: half the faint stars, cleaner deep space, smaller PNG). */
-function drawStarDots(c, stars, elapsed, dim, stride) {
-  const dimLevel = dim === undefined ? 1 : dim;
-  const step = stride === undefined ? 1 : stride;
-  for (let i = 0; i < stars.length; i += step) {
-    const star = stars[i];
-    c.globalAlpha = (0.35 + 0.45 * (0.5 + 0.5 * Math.sin(elapsed * 1.5 + star.tw))) * dimLevel;
-    c.fillStyle = '#DFE8FF';
-    c.fillRect(star.x, star.y, star.r, star.r);
+function drawStarDots(ctx, stars, elapsed, dim, stride) {
+  const d = dim === undefined ? 1 : dim;
+  const st = stride === undefined ? 1 : stride;
+  for (let i = 0; i < stars.length; i += st) {
+    const s = stars[i];
+    const twinkle = 0.5 + 0.5 * Math.sin(elapsed * 1.5 + s.tw);
+    ctx.globalAlpha = (0.35 + 0.45 * twinkle) * d;
+    ctx.fillStyle = '#dfe8ff';
+    ctx.fillRect(s.x, s.y, s.r, s.r);
   }
-  c.globalAlpha = 1;
+  ctx.globalAlpha = 1;
+}
+
+/** The quadratic Bézier point at t on the conduit path. */
+function conduitBezierPoint(conduit, t) {
+  const p0 = conduit.points[0];
+  const c = { x: conduit.points[1].x, y: conduit.points[1].y - 40 };
+  const p2 = conduit.points[2];
+  const u = 1 - t;
+  return {
+    x: u * u * p0.x + 2 * u * t * c.x + t * t * p2.x,
+    y: u * u * p0.y + 2 * u * t * c.y + t * t * p2.y,
+    cx: c.x,
+    cy: c.y,
+  };
 }
 
 /** The conduit label anchor: the quadratic Bézier point at t (default 0.75, on the
@@ -71,152 +77,370 @@ function drawStarDots(c, stars, elapsed, dim, stride) {
  *  Braxton. The close flight camera uses t=0.3 with a wider offset so the label lands in
  *  open space clear of THESSAL's tag and the Discovery Log panel. */
 function conduitLabelAnchor(conduit, t, offset) {
-  const pos = t === undefined ? 0.75 : t;
-  const gap = offset === undefined ? 42 : offset;
-  const start = conduit.points[0];
-  const mid = { x: conduit.points[1].x, y: conduit.points[1].y - 40 };
-  const end = conduit.points[2];
-  const u = 1 - pos;
-  const px = u * u * start.x + 2 * u * pos * mid.x + pos * pos * end.x;
-  const py = u * u * start.y + 2 * u * pos * mid.y + pos * pos * end.y;
-  const dx = 2 * u * (mid.x - start.x) + 2 * pos * (end.x - mid.x);
-  const dy = 2 * u * (mid.y - start.y) + 2 * pos * (end.y - mid.y);
-  const mag = Math.hypot(dx, dy) || 1;
-  return { x: px + (-dy / mag) * gap, y: py + (dx / mag) * gap };
+  const tt = t === undefined ? 0.75 : t;
+  const off = offset === undefined ? 42 : offset;
+  const bp = conduitBezierPoint(conduit, tt);
+  const p0 = conduit.points[0];
+  const p2 = conduit.points[2];
+  const u = 1 - tt;
+  const tx = 2 * u * (bp.cx - p0.x) + 2 * tt * (p2.x - bp.cx);
+  const ty = 2 * u * (bp.cy - p0.y) + 2 * tt * (p2.y - bp.cy);
+  const len = Math.hypot(tx, ty) || 1;
+  return { x: bp.x + (-ty / len) * off, y: bp.y + (tx / len) * off };
 }
 
 /** The Relic Shortcut lane: the conduit path, dashed cyan while dormant, solid gold once open. */
-function drawConduitLane(c, conduit, relic, elapsed, labelT, labelOff) {
-  const waypoints = conduit.points;
-  c.save();
-  if (conduit.active) {
-    c.strokeStyle = PALETTE.conduitGold;
-    c.lineWidth = 3;
-    c.shadowColor = PALETTE.conduitGold;
-    c.shadowBlur = 12;
-  } else {
-    c.strokeStyle = 'rgba(95, 232, 208, 0.55)';
-    c.lineWidth = 2.5;
-    c.setLineDash([10, 10]);
-    c.lineDashOffset = -elapsed * 24;
+function drawConduitLane(ctx, conduit, relic, elapsed, labelT, labelOff) {
+  const pts = conduit.points;
+  const style = conduit.active
+    ? { color: PALETTE.conduitGold, width: 3, glow: 12, dash: null }
+    : { color: 'rgba(95,232,208,0.55)', width: 2.5, glow: 0, dash: [10, 10] };
+  ctx.save();
+  ctx.strokeStyle = style.color;
+  ctx.lineWidth = style.width;
+  if (style.glow) {
+    ctx.shadowColor = style.color;
+    ctx.shadowBlur = style.glow;
   }
-  c.beginPath();
-  c.moveTo(waypoints[0].x, waypoints[0].y);
-  c.quadraticCurveTo(waypoints[1].x, waypoints[1].y - 40, waypoints[2].x, waypoints[2].y);
-  c.stroke();
-  c.restore();
-  const tag = conduitLabelAnchor(conduit, labelT, labelOff);
-  c.font = `13px ${FONT}`;
-  c.fillStyle = conduit.active ? PALETTE.conduitGold : PALETTE.cyan;
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  c.fillText(conduit.active ? 'RELIC SHORTCUT OPEN' : 'RELIC SHORTCUT — VIA RELIC', tag.x, tag.y);
+  if (style.dash) {
+    ctx.setLineDash(style.dash);
+    ctx.lineDashOffset = -elapsed * 24;
+  }
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  ctx.quadraticCurveTo(pts[1].x, pts[1].y - 40, pts[2].x, pts[2].y);
+  ctx.stroke();
+  ctx.restore();
+  const anchor = conduitLabelAnchor(conduit, labelT, labelOff);
+  ctx.font = '13px ' + FONT;
+  ctx.fillStyle = conduit.active ? PALETTE.conduitGold : PALETTE.cyan;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(conduit.active ? 'RELIC SHORTCUT OPEN' : 'RELIC SHORTCUT — VIA RELIC', anchor.x, anchor.y);
+}
+
+/** A world's ringed/ cratered / pulsing decoration, by id. */
+function drawWorldDecoration(ctx, w, elapsed) {
+  switch (w.id) {
+    case 'braxton': {
+      ctx.strokeStyle = 'rgba(232,193,90,0.8)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(w.x, w.y, w.r + 16, 9, -0.3, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'velmira': {
+      ctx.strokeStyle = 'rgba(127,212,255,0.7)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(w.x, w.y, w.r + 13, 8, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'core': {
+      // The Core pulses.
+      const pulse = 1 + 0.1 * Math.sin(elapsed * 2.5);
+      ctx.strokeStyle = 'rgba(255,233,168,0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, (w.r + 8) * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    default: {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.arc(w.x - w.r * 0.35, w.y + w.r * 0.25, w.r * 0.22, 0, Math.PI * 2);
+      ctx.arc(w.x + w.r * 0.4, w.y - w.r * 0.3, w.r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+  }
+}
+
+/** The night-side disc of the terminator: an offset dark disc clipped to the planet. */
+function drawNightDisc(ctx, w) {
+  ctx.fillStyle = 'rgba(5,7,14,0.5)';
+  ctx.beginPath();
+  ctx.arc(w.x + w.r * 0.55, w.y + w.r * 0.55, w.r * 1.15, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The bright atmospheric limb arc on the day side. */
+function drawLimbArc(ctx, w) {
+  ctx.strokeStyle = 'rgba(255,236,180,0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, w.r - 1.5, Math.PI * 0.95, Math.PI * 1.5);
+  ctx.stroke();
+}
+
+/** The 2-tone crescent terminator: the night side (lower-right) is darkened by an
+ *  offset disc clipped to the planet, leaving a bright crescent on the day side
+ *  (upper-left), plus a thin bright atmospheric limb arc on the day side. Crisp
+ *  vector shapes, not noisy grain, so they cost almost nothing in PNG bytes. */
+function drawTerminator(ctx, w) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+  ctx.clip();
+  drawNightDisc(ctx, w);
+  drawLimbArc(ctx, w);
+  ctx.restore();
 }
 
 /** One world: gradient sphere, ring or craters, name and kind. */
-function drawPlanetBody(c, world, elapsed, terminator) {
-  const shade = c.createRadialGradient(world.x - world.r * 0.4, world.y - world.r * 0.45, 2, world.x, world.y, world.r + 6);
-  shade.addColorStop(0, world.color);
-  shade.addColorStop(0.55, world.dark);
-  shade.addColorStop(1, '#0A0F1E');
-  c.fillStyle = shade;
-  c.beginPath();
-  c.arc(world.x, world.y, world.r, 0, Math.PI * 2);
-  c.fill();
-  if (world.id === 'braxton') {
-    c.strokeStyle = 'rgba(232, 193, 90, 0.8)';
-    c.lineWidth = 3;
-    c.beginPath();
-    c.ellipse(world.x, world.y, world.r + 16, 9, -0.3, 0, Math.PI * 2);
-    c.stroke();
-  } else if (world.id === 'velmira') {
-    c.strokeStyle = 'rgba(127, 212, 255, 0.7)';
-    c.lineWidth = 3;
-    c.beginPath();
-    c.ellipse(world.x, world.y, world.r + 13, 8, -0.35, 0, Math.PI * 2);
-    c.stroke();
-  } else if (world.id === 'core') {
-    // The Core pulses.
-    const beat = 1 + 0.1 * Math.sin(elapsed * 2.5);
-    c.strokeStyle = 'rgba(255, 233, 168, 0.8)';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.arc(world.x, world.y, (world.r + 8) * beat, 0, Math.PI * 2);
-    c.stroke();
-  } else {
-    c.fillStyle = 'rgba(0, 0, 0, 0.35)';
-    c.beginPath();
-    c.arc(world.x - world.r * 0.35, world.y + world.r * 0.25, world.r * 0.22, 0, Math.PI * 2);
-    c.arc(world.x + world.r * 0.4, world.y - world.r * 0.3, world.r * 0.16, 0, Math.PI * 2);
-    c.fill();
-  }
-  if (terminator) {
-    // 2-tone crescent terminator: the night side (lower-right) is darkened by an
-    // offset disc clipped to the planet, leaving a bright crescent on the day side
-    // (upper-left), plus a thin bright atmospheric limb arc on the day side. Crisp
-    // vector shapes, not noisy grain, so they cost almost nothing in PNG bytes.
-    c.save();
-    c.beginPath();
-    c.arc(world.x, world.y, world.r, 0, Math.PI * 2);
-    c.clip();
-    c.fillStyle = 'rgba(5, 7, 14, 0.5)';
-    c.beginPath();
-    c.arc(world.x + world.r * 0.55, world.y + world.r * 0.55, world.r * 1.15, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = 'rgba(255, 236, 180, 0.85)';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.arc(world.x, world.y, world.r - 1.5, Math.PI * 0.95, Math.PI * 1.5);
-    c.stroke();
-    c.restore();
-  }
+function drawPlanetBody(ctx, w, elapsed, terminator) {
+  const g = ctx.createRadialGradient(w.x - w.r * 0.4, w.y - w.r * 0.45, 2, w.x, w.y, w.r + 6);
+  const stops = [[0, w.color], [0.55, w.dark], [1, '#0a0f1e']];
+  for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+  ctx.fill();
+  drawWorldDecoration(ctx, w, elapsed);
+  if (terminator) drawTerminator(ctx, w);
+}
+
+/** Trace a polygon from a points array: move to the first point, line to the rest, and
+ *  optionally close the path. Returns nothing; the caller fills or strokes. */
+function tracePoly(ctx, pts, close) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  if (close) ctx.closePath();
 }
 
 /** The Helix Relic: a glowing diamond with a pulsing ring and a label. */
-function drawRelicMarker(c, relic, active, elapsed) {
-  const beat = 1 + 0.12 * Math.sin(elapsed * 3);
-  const radius = 15 * beat;
-  c.save();
-  c.translate(relic.x, relic.y);
-  c.shadowColor = PALETTE.relic;
-  c.shadowBlur = 22;
-  c.fillStyle = active ? PALETTE.good : PALETTE.relic;
-  c.beginPath();
-  c.moveTo(0, -radius);
-  c.lineTo(radius * 0.55, 0);
-  c.lineTo(0, radius);
-  c.lineTo(-radius * 0.55, 0);
-  c.closePath();
-  c.fill();
-  c.restore();
-  c.strokeStyle = active ? PALETTE.good : 'rgba(255, 233, 168, 0.6)';
-  c.lineWidth = 2;
-  c.beginPath();
-  c.arc(relic.x, relic.y, 24 + 4 * Math.sin(elapsed * 3), 0, Math.PI * 2);
-  c.stroke();
-  c.font = `13px ${FONT}`;
-  c.fillStyle = active ? PALETTE.good : PALETTE.relic;
-  c.textAlign = 'center';
-  c.fillText(active ? 'HELIX RELIC ✓' : 'HELIX RELIC', relic.x, relic.y + 42);
+function drawRelicMarker(ctx, relic, active, elapsed) {
+  const pulse = 1 + 0.12 * Math.sin(elapsed * 3);
+  const r = 15 * pulse;
+  ctx.save();
+  ctx.translate(relic.x, relic.y);
+  ctx.shadowColor = PALETTE.relic;
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = active ? PALETTE.good : PALETTE.relic;
+  tracePoly(ctx, [[0, -r], [r * 0.55, 0], [0, r], [-r * 0.55, 0]], true);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = active ? PALETTE.good : 'rgba(255,233,168,0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(relic.x, relic.y, 24 + 4 * Math.sin(elapsed * 3), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.font = '13px ' + FONT;
+  ctx.fillStyle = active ? PALETTE.good : PALETTE.relic;
+  ctx.textAlign = 'center';
+  ctx.fillText(active ? 'HELIX RELIC ✓' : 'HELIX RELIC', relic.x, relic.y + 42);
 }
 
 /** The ship icon (chart) and the ship itself (flight): a sleek dart with a cockpit. `scale`
  *  enlarges the icon for hero moments (the completed Core shot) without touching physics. */
-function drawShipIcon(c, ship, scale) {
-  const mag = scale || 1;
-  c.save();
-  c.translate(ship.x, ship.y);
-  c.rotate(ship.angle);
-  c.scale(mag, mag);
-  c.fillStyle = PALETTE.ship;
-  c.beginPath();
-  traceDart(c);
-  c.fill();
-  c.fillStyle = '#1B2A44';
-  c.beginPath();
-  c.ellipse(5, 0, 6, 3.5, 0, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
+function drawShipIcon(ctx, ship, scale) {
+  const s = scale || 1;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.angle);
+  ctx.scale(s, s);
+  ctx.fillStyle = PALETTE.ship;
+  tracePoly(ctx, [[18, 0], [-10, -10], [-14, -4], [-14, 4], [-10, 10]], true);
+  ctx.fill();
+  ctx.fillStyle = '#1b2a44';
+  ctx.beginPath();
+  ctx.ellipse(5, 0, 6, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** An asteroid: an irregular tumbling rock with craters. */
+function drawAsteroidShape(ctx, a) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.rotate(a.rot);
+  ctx.fillStyle = PALETTE.asteroid;
+  ctx.beginPath();
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2;
+    const rr = a.r * (0.72 + 0.28 * Math.sin(i * 2.7 + a.r));
+    const x = Math.cos(ang) * rr;
+    const y = Math.sin(ang) * rr;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = PALETTE.asteroidDark;
+  ctx.beginPath();
+  ctx.arc(-a.r * 0.3, -a.r * 0.2, a.r * 0.22, 0, Math.PI * 2);
+  ctx.arc(a.r * 0.35, a.r * 0.3, a.r * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A data shard: a glowing diamond. */
+function drawShardShape(ctx, s) {
+  const bob = Math.sin(s.bob) * 3;
+  ctx.save();
+  ctx.translate(s.x, s.y + bob);
+  ctx.rotate(Math.PI / 4);
+  ctx.shadowColor = PALETTE.shard;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = PALETTE.shard;
+  ctx.fillRect(-6, -6, 12, 12);
+  ctx.restore();
+}
+
+/** A fuel cell: a glowing green capsule. */
+function drawFuelcellShape(ctx, f) {
+  const bob = Math.sin(f.bob) * 3;
+  ctx.save();
+  ctx.translate(f.x, f.y + bob);
+  ctx.shadowColor = PALETTE.fuelcell;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = PALETTE.fuelcell;
+  ctx.fillRect(-8, -4, 16, 8);
+  ctx.fillStyle = '#0a0f1e';
+  ctx.fillRect(-2, -7, 4, 14);
+  ctx.restore();
+}
+
+/** One world's approach ring (survey worlds, uncharted): gold when the ship is inside the
+ *  ring, faint dashed otherwise. Drawn BEFORE the labels, so a label paints over the ring
+ *  where they meet instead of the ring's dashes striking through text. */
+function drawApproachRing(ctx, w, ship) {
+  const d = Math.hypot(ship.x - w.x, ship.y - w.y);
+  const inRing = d < w.approachRadius;
+  const style = inRing
+    ? { color: PALETTE.gold, width: 3, dash: null }
+    : { color: 'rgba(238,241,245,0.45)', width: 2, dash: [6, 6] };
+  ctx.save();
+  ctx.strokeStyle = style.color;
+  ctx.lineWidth = style.width;
+  if (style.dash) ctx.setLineDash(style.dash);
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, w.approachRadius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** One world's name + kind/subtitle labels, positioned around its display radius. */
+function drawWorldLabels(ctx, w, dr) {
+  const kindColor = w.survey ? (w.charted ? PALETTE.good : PALETTE.gold) : PALETTE.muted;
+  const kindText = w.survey ? (w.charted ? '✓ CHARTED' : 'SURVEY TARGET') : w.kind;
+  ctx.font = '15px ' + FONT;
+  ctx.fillStyle = PALETTE.text;
+  ctx.textAlign = 'center';
+  ctx.fillText(w.name, w.x, w.y - dr - 12);
+  ctx.font = '11px ' + FONT;
+  ctx.fillStyle = kindColor;
+  ctx.fillText(kindText, w.x, w.y + dr + 16);
+}
+
+/** The predicted trajectory arc (dotted, bending around gravity wells). Bold and continuous
+ *  enough to read at thumbnail size, and visually distinct from the cyan-gold conduit. */
+function drawTrajectoryArc(ctx, trajectory) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(127,178,255,0.30)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(trajectory[0].x, trajectory[0].y);
+  let i = 0;
+  while (i < trajectory.length) {
+    ctx.lineTo(trajectory[i].x, trajectory[i].y);
+    i++;
+  }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(140,190,255,0.95)';
+  let j = 0;
+  while (j < trajectory.length) {
+    const p = trajectory[j];
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    j++;
+  }
+  ctx.restore();
+}
+
+/** The layered amber-white engine plume while thrusting. */
+function drawPlume(ctx, elapsed) {
+  // A bright engine burn, not a single flat triangle.
+  const flick = 14 + 8 * Math.sin(elapsed * 30);
+  const layers = [
+    ['rgba(255,157,77,0.85)', 7, flick + 10],
+    [PALETTE.flame, 5, flick],
+    ['#fff6d8', 3, flick * 0.55],
+  ];
+  for (let i = 0; i < layers.length; i++) {
+    const color = layers[i][0];
+    const half = layers[i][1];
+    const reach = layers[i][2];
+    ctx.fillStyle = color;
+    tracePoly(ctx, [[-13, -half], [-13 - reach, 0], [-13, half]], true);
+    ctx.fill();
+  }
+}
+
+/** The ship's faint halo, keeping the dart readable against the dark field in stills. */
+function drawShipHalo(ctx) {
+  ctx.save();
+  const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
+  halo.addColorStop(0, 'rgba(159,232,255,0.28)');
+  halo.addColorStop(1, 'rgba(159,232,255,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The ship, with its engine plume while thrusting. A faint halo keeps the dart readable
+ *  against the dark field in stills. */
+function drawShip(ctx, ship, elapsed) {
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.angle);
+  ctx.scale(SHIP_DRAW_SCALE, SHIP_DRAW_SCALE);
+  const blinkOff = ship.invulnerable !== 0 && Math.floor(ship.invulnerable * 10) % 2 === 0;
+  if (!blinkOff) {
+    ctx.save();
+    ctx.rotate(-ship.angle);
+    drawShipHalo(ctx);
+    ctx.restore();
+    if (ship.thrusting) drawPlume(ctx, elapsed);
+    ctx.fillStyle = PALETTE.ship;
+    tracePoly(ctx, [[18, 0], [-10, -10], [-14, -4], [-14, 4], [-10, 10]], true);
+    ctx.fill();
+    ctx.fillStyle = '#1b2a44';
+    ctx.beginPath();
+    ctx.ellipse(5, 0, 6, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.shipAccent;
+    ctx.fillRect(-12, -2, 10, 4);
+  }
+  ctx.restore();
+}
+
+/** One world in the flight view: body (hero-scaled for THESSAL in close mode), approach
+ *  ring (before the labels, so labels paint over it), and name/kind labels. */
+function drawFlightWorld(ctx, w, ship, elapsed, close) {
+  // Close camera only: THESSAL and ORROK get a crisp 2-tone crescent terminator
+  // + bright limb arc instead of a flat fill, so the two survey worlds read as
+  // lit spheres rather than flat discs. Rev 5: THESSAL is drawn at its hero display
+  // radius (the body, terminator, craters and labels all scale with it); the
+  // approach ring below still uses the true approachRadius, so it reads as a tight
+  // orbit ring hugging the hero.
+  const dr = displayRadius(w, close);
+  const heroTerminator = close && (w.id === 'thessal' || w.id === 'orrok');
+  drawPlanetBody(ctx, { ...w, r: dr }, elapsed, heroTerminator);
+  // The approach ring is drawn BEFORE the labels, so a label paints over the ring
+  // where they meet (Rev 5: the hero's name and kind tags sit on the tight orbit
+  // ring's top and bottom arcs) instead of the ring's dashes striking through text.
+  if (w.survey && !w.charted) drawApproachRing(ctx, w, ship);
+  const showLabels = !close || (w.id !== 'velmira' && w.id !== 'core');
+  if (showLabels) drawWorldLabels(ctx, w, dr);
 }
 
 /** The flight view: the sector from the cockpit's scale — planets, conduit, hazards, the ship
@@ -226,211 +450,81 @@ class SpaceRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
   }
+  /** The backdrop: the deep-space gradient, nebula wash and starfield. */
+  drawBackdrop(ctx, sector, elapsed, close) {
+    const g = ctx.createLinearGradient(0, 0, 0, FIELD.height);
+    g.addColorStop(0, '#070b16');
+    g.addColorStop(1, PALETTE.space);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    drawNebulaWash(ctx);
+    // Dim the starfield under the close camera so the big planets and the ship carry the
+    // frame (and the PNG stays under its cap). Sixth the star count there: the
+    // added asteroids, shard and limb arcs are offset by trimming faint speckles.
+    drawStarDots(ctx, sector.stars, elapsed, close ? 0.55 : 1, close ? 6 : 1);
+  }
+  /** The worlds (corridor only under the close camera) plus the relic marker. */
+  drawWorlds(ctx, game, close) {
+    const sector = game.sector;
+    const ship = game.ship;
+    const elapsed = game.state.elapsed;
+    for (let i = 0; i < sector.worlds.length; i++) {
+      const w = sector.worlds[i];
+      if (close && !CLOSE_CORRIDOR.includes(w.id)) continue;
+      drawFlightWorld(ctx, w, ship, elapsed, close);
+    }
+    drawRelicMarker(ctx, sector.relic, sector.conduit.active, elapsed);
+  }
+  /** Hazards and pickups. */
+  drawHazards(ctx, game) {
+    const rocks = game.asteroids;
+    for (let i = 0; i < rocks.length; i++) {
+      if (rocks[i].active) drawAsteroidShape(ctx, rocks[i]);
+    }
+    const shards = game.shards;
+    for (let i = 0; i < shards.length; i++) {
+      if (shards[i].active) drawShardShape(ctx, shards[i]);
+    }
+    const cells = game.fuelcells;
+    for (let i = 0; i < cells.length; i++) {
+      if (cells[i].active) drawFuelcellShape(ctx, cells[i]);
+    }
+  }
   draw(game) {
-    const c = this.ctx;
+    const ctx = this.ctx;
     const sector = game.sector;
     const ship = game.ship;
     const elapsed = game.state.elapsed;
     // Backdrop (screen space, unzoomed: the gradient, nebula wash and starfield fill the
     // whole frame whatever the camera does).
-    const wash = c.createLinearGradient(0, 0, 0, FIELD.height);
-    wash.addColorStop(0, '#070B16');
-    wash.addColorStop(1, PALETTE.space);
-    c.fillStyle = wash;
-    c.fillRect(0, 0, FIELD.width, FIELD.height);
-    drawNebulaWash(c);
+    this.drawBackdrop(ctx, sector, elapsed, !!game.closeFlightCam);
     // Close orbital camera (survey focus only): zoom into the active flight corridor so the
     // cover reads as orbital flight — VELMIRA charted at the left edge, THESSAL large in the
     // foreground-left, ORROK ahead along the trajectory arc, the RELIC and the gold conduit
     // sweeping off toward THE CORE.
-    const tight = !!game.closeFlightCam;
-    // Dim the starfield under the close camera so the big planets and the ship carry the
-    // frame (and the PNG stays under its cap). Sixth the star count there: the
-    // added asteroids, shard and limb arcs are offset by trimming faint speckles.
-    drawStarDots(c, sector.stars, elapsed, tight ? 0.55 : 1, tight ? 6 : 1);
-    if (tight) {
-      c.save();
-      c.translate(FIELD.width / 2, FIELD.height / 2);
-      c.scale(CLOSE_CAM.zoom, CLOSE_CAM.zoom);
-      c.translate(-CLOSE_CAM.cx, -CLOSE_CAM.cy);
+    const close = !!game.closeFlightCam;
+    if (close) {
+      ctx.save();
+      ctx.translate(FIELD.width / 2, FIELD.height / 2);
+      ctx.scale(CLOSE_CAM.zoom, CLOSE_CAM.zoom);
+      ctx.translate(-CLOSE_CAM.cx, -CLOSE_CAM.cy);
     }
     // Close camera: the conduit label moves to the first leg (t=0.15, wide offset) so it
     // lands in open space clear of THESSAL's tag and the Discovery Log panel. Rev 5: t=0.3
     // put the label on top of the hero's SURVEY TARGET tag (the hero's kind label moved
     // down with the bigger radius), so the label moves further down the first leg.
-    drawConduitLane(c, sector.conduit, sector.relic, elapsed, tight ? 0.15 : undefined, tight ? 60 : undefined);
+    drawConduitLane(ctx, sector.conduit, sector.relic, elapsed, close ? 0.15 : undefined, close ? 60 : undefined);
     // Worlds + approach rings. In close-camera mode only the corridor is drawn, and the two
     // edge worlds (VELMIRA, THE CORE) lose their name/kind labels: at 1.7x their labels
     // would be clipped by the frame edge, and the HUD + log already carry the charted
     // state. THESSAL and ORROK keep full labels.
-    for (const world of sector.worlds) {
-      if (tight && !CLOSE_CORRIDOR.includes(world.id)) continue;
-      // Close camera only: THESSAL and ORROK get a crisp 2-tone crescent terminator
-      // + bright limb arc instead of a flat fill, so the two survey worlds read as
-      // lit spheres rather than flat discs. Rev 5: THESSAL is drawn at its hero display
-      // radius (the body, terminator, craters and labels all scale with it); the
-      // approach ring below still uses the true approachRadius, so it reads as a tight
-      // orbit ring hugging the hero.
-      const radius = displayRadius(world, tight);
-      drawPlanetBody(c, { ...world, r: radius }, elapsed, tight && (world.id === 'thessal' || world.id === 'orrok'));
-      // The approach ring is drawn BEFORE the labels, so a label paints over the ring
-      // where they meet (Rev 5: the hero's name and kind tags sit on the tight orbit
-      // ring's top and bottom arcs) instead of the ring's dashes striking through text.
-      if (world.survey && !world.charted) {
-        const dist = Math.hypot(ship.x - world.x, ship.y - world.y);
-        const within = dist < world.approachRadius;
-        c.save();
-        c.strokeStyle = within ? PALETTE.gold : 'rgba(238, 241, 245, 0.45)';
-        c.lineWidth = within ? 3 : 2;
-        if (!within) c.setLineDash([6, 6]);
-        c.beginPath();
-        c.arc(world.x, world.y, world.approachRadius, 0, Math.PI * 2);
-        c.stroke();
-        c.restore();
-        // No canvas prompt here: the DOM bottom prompt is the single "PRESS [3] TO LAND …"
-        // line. A second copy above the ring read as a duplicate in stills.
-      }
-      const showLabels = !tight || (world.id !== 'velmira' && world.id !== 'core');
-      if (showLabels) {
-        c.font = `15px ${FONT}`;
-        c.fillStyle = PALETTE.text;
-        c.textAlign = 'center';
-        c.fillText(world.name, world.x, world.y - radius - 12);
-        c.font = `11px ${FONT}`;
-        c.fillStyle = world.survey ? (world.charted ? PALETTE.good : PALETTE.gold) : PALETTE.muted;
-        c.fillText(world.survey ? (world.charted ? '✓ CHARTED' : 'SURVEY TARGET') : world.kind, world.x, world.y + radius + 16);
-      }
-    }
-    drawRelicMarker(c, sector.relic, sector.conduit.active, elapsed);
+    this.drawWorlds(ctx, game, close);
     // Hazards and pickups.
-    for (const rock of game.asteroids) if (rock.active) drawAsteroidShape(c, rock);
-    for (const shard of game.shards) if (shard.active) drawShardShape(c, shard);
-    for (const cell of game.fuelcells) if (cell.active) drawFuelcellShape(c, cell);
-    // Predicted trajectory arc (dotted, bending around gravity wells). Bold and continuous
-    // enough to read at thumbnail size, and visually distinct from the cyan-gold conduit.
-    if (game.trajectory && game.trajectory.length > 1) {
-      c.save();
-      c.strokeStyle = 'rgba(127, 178, 255, 0.30)';
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.moveTo(game.trajectory[0].x, game.trajectory[0].y);
-      for (const dot of game.trajectory) c.lineTo(dot.x, dot.y);
-      c.stroke();
-      c.fillStyle = 'rgba(140, 190, 255, 0.95)';
-      for (const dot of game.trajectory) {
-        c.beginPath();
-        c.arc(dot.x, dot.y, 3, 0, Math.PI * 2);
-        c.fill();
-      }
-      c.restore();
-    }
-    // The ship, with its engine plume while thrusting. A faint halo keeps the dart readable
-    // against the dark field in stills.
-    c.save();
-    c.translate(ship.x, ship.y);
-    c.rotate(ship.angle);
-    c.scale(SHIP_DRAW_SCALE, SHIP_DRAW_SCALE);
-    if (ship.invulnerable === 0 || Math.floor(ship.invulnerable * 10) % 2 === 1) {
-      c.save();
-      c.rotate(-ship.angle);
-      const glow = c.createRadialGradient(0, 0, 2, 0, 0, 30);
-      glow.addColorStop(0, 'rgba(159, 232, 255, 0.28)');
-      glow.addColorStop(1, 'rgba(159, 232, 255, 0)');
-      c.fillStyle = glow;
-      c.beginPath();
-      c.arc(0, 0, 30, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
-      if (ship.thrusting) {
-        // Layered amber-white plume: a bright engine burn, not a single flat triangle.
-        const flame = 14 + 8 * Math.sin(elapsed * 30);
-        c.fillStyle = 'rgba(255, 157, 77, 0.85)';
-        c.beginPath();
-        c.moveTo(-13, -7);
-        c.lineTo(-13 - flame - 10, 0);
-        c.lineTo(-13, 7);
-        c.closePath();
-        c.fill();
-        c.fillStyle = PALETTE.flame;
-        c.beginPath();
-        c.moveTo(-13, -5);
-        c.lineTo(-13 - flame, 0);
-        c.lineTo(-13, 5);
-        c.closePath();
-        c.fill();
-        c.fillStyle = '#FFF6D8';
-        c.beginPath();
-        c.moveTo(-13, -3);
-        c.lineTo(-13 - flame * 0.55, 0);
-        c.lineTo(-13, 3);
-        c.closePath();
-        c.fill();
-      }
-      c.fillStyle = PALETTE.ship;
-      c.beginPath();
-      traceDart(c);
-      c.fill();
-      c.fillStyle = '#1B2A44';
-      c.beginPath();
-      c.ellipse(5, 0, 6, 3.5, 0, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = PALETTE.shipAccent;
-      c.fillRect(-12, -2, 10, 4);
-    }
-    c.restore();
-    if (tight) c.restore();
+    this.drawHazards(ctx, game);
+    // Predicted trajectory arc (dotted, bending around gravity wells).
+    if (game.trajectory && game.trajectory.length > 1) drawTrajectoryArc(ctx, game.trajectory);
+    // The ship, with its engine plume while thrusting.
+    drawShip(ctx, ship, elapsed);
+    if (close) ctx.restore();
   }
-}
-
-/** An asteroid: an irregular tumbling rock with craters. */
-function drawAsteroidShape(c, rock) {
-  c.save();
-  c.translate(rock.x, rock.y);
-  c.rotate(rock.rot);
-  c.fillStyle = PALETTE.asteroid;
-  c.beginPath();
-  const sides = 9;
-  for (let i = 0; i < sides; i += 1) {
-    const theta = (i / sides) * Math.PI * 2;
-    const rad = rock.r * (0.72 + 0.28 * Math.sin(i * 2.7 + rock.r));
-    const px = Math.cos(theta) * rad;
-    const py = Math.sin(theta) * rad;
-    if (i === 0) c.moveTo(px, py);
-    else c.lineTo(px, py);
-  }
-  c.closePath();
-  c.fill();
-  c.fillStyle = PALETTE.asteroidDark;
-  c.beginPath();
-  c.arc(-rock.r * 0.3, -rock.r * 0.2, rock.r * 0.22, 0, Math.PI * 2);
-  c.arc(rock.r * 0.35, rock.r * 0.3, rock.r * 0.16, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
-}
-
-/** A data shard: a glowing diamond. */
-function drawShardShape(c, shard) {
-  const sway = Math.sin(shard.bob) * 3;
-  c.save();
-  c.translate(shard.x, shard.y + sway);
-  c.rotate(Math.PI / 4);
-  c.shadowColor = PALETTE.shard;
-  c.shadowBlur = 10;
-  c.fillStyle = PALETTE.shard;
-  c.fillRect(-6, -6, 12, 12);
-  c.restore();
-}
-
-/** A fuel cell: a glowing green capsule. */
-function drawFuelcellShape(c, cell) {
-  const sway = Math.sin(cell.bob) * 3;
-  c.save();
-  c.translate(cell.x, cell.y + sway);
-  c.shadowColor = PALETTE.fuelcell;
-  c.shadowBlur = 10;
-  c.fillStyle = PALETTE.fuelcell;
-  c.fillRect(-8, -4, 16, 8);
-  c.fillStyle = '#0A0F1E';
-  c.fillRect(-2, -7, 4, 14);
-  c.restore();
 }

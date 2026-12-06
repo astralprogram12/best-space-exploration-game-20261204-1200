@@ -1,7 +1,6 @@
-// Procedural audio: every sound is synthesized with WebAudio (oscillators + noise +
-// envelopes). Zero external audio files, zero network. The synth is created lazily on the
-// first user gesture (browsers block audio before interaction) and every call is a no-op
-// until then.
+// Procedural audio: every sound is synthesized with WebAudio (oscillators + noise + envelopes).
+// Zero external audio files, zero network. The synth is created lazily on the first user gesture
+// (browsers block audio before interaction) and every call is a no-op until then.
 
 /** One synth for the whole game. Call the named methods for each event. */
 class AudioSynth {
@@ -11,66 +10,88 @@ class AudioSynth {
   }
   /** Create the AudioContext on first input. Safe to call repeatedly. */
   ensure() {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+    const ctx = this.ctx;
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume();
       return true;
     }
+    let AC = null;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return false;
-      this.ctx = new AC();
-      return true;
+      AC = window.AudioContext || window.webkitAudioContext;
     } catch {
       return false;
     }
+    if (!AC) return false;
+    try {
+      this.ctx = new AC();
+    } catch {
+      return false;
+    }
+    return true;
   }
   toggleMute() {
     this.muted = !this.muted;
     return this.muted;
   }
-  /** A short blip: pitch, span, waveform, level, optional glide target. */
-  blip(pitch, span, wave, level, glide) {
+  /** Wire an oscillator through a gain envelope into the destination. */
+  wireOsc(osc, gain, t, dur) {
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+  /** A short blip: frequency, duration, waveform, volume. */
+  blip(freq, dur, type, vol, slideTo) {
     if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const voice = this.ctx.createOscillator();
-    const amp = this.ctx.createGain();
-    voice.type = wave || 'sine';
-    voice.frequency.setValueAtTime(pitch, now);
-    if (glide) voice.frequency.exponentialRampToValueAtTime(glide, now + span);
-    amp.gain.setValueAtTime(level || 0.12, now);
-    amp.gain.exponentialRampToValueAtTime(0.001, now + span);
-    voice.connect(amp);
-    amp.connect(this.ctx.destination);
-    voice.start(now);
-    voice.stop(now + span + 0.02);
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    const level = vol || 0.12;
+    gain.gain.setValueAtTime(level, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    this.wireOsc(osc, gain, t, dur);
   }
   /** Filtered noise burst (drill, explosion, static). */
-  noise(span, level, cutoff) {
+  noise(dur, vol, filterFreq) {
     if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const len = Math.floor(this.ctx.sampleRate * span);
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const samples = buf.getChannelData(0);
-    for (let i = 0; i < len; i += 1) samples[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const source = this.ctx.createBufferSource();
-    source.buffer = buf;
+    const t = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = cutoff || 1200;
-    const amp = this.ctx.createGain();
-    amp.gain.setValueAtTime(level || 0.15, now);
-    amp.gain.exponentialRampToValueAtTime(0.001, now + span);
-    source.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.ctx.destination);
-    source.start(now);
+    filter.frequency.value = filterFreq || 1200;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol || 0.15, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(t);
   }
   /** A data shard pops. */
-  shard() { this.blip(880, 0.12, 'sine', 0.1, 1320); }
+  shard() {
+    this.blip(880, 0.12, 'sine', 0.1, 1320);
+  }
   /** A fuel cell hums. */
-  fuel() { this.blip(330, 0.2, 'triangle', 0.12, 520); }
+  fuel() {
+    this.blip(330, 0.2, 'triangle', 0.12, 520);
+  }
   /** A drill tick (called repeatedly while drilling). */
-  drillTick() { this.noise(0.06, 0.08, 2400); }
+  drillTick() {
+    this.noise(0.06, 0.08, 2400);
+  }
+  /** Hull damage: a dull thud. */
+  hit() {
+    this.noise(0.18, 0.2, 500);
+    this.blip(140, 0.2, 'square', 0.08, 70);
+  }
   /** A node finishes drilling: a warm chime. */
   nodeDone() {
     this.blip(523, 0.16, 'sine', 0.12);
@@ -82,19 +103,22 @@ class AudioSynth {
     setTimeout(() => this.blip(990, 0.4, 'sine', 0.1, 1760), 120);
   }
   /** The shortcut jump: a sweep. */
-  shortcut() { this.blip(220, 0.35, 'sawtooth', 0.07, 880); }
-  /** Hull damage: a dull thud. */
-  hit() {
-    this.noise(0.18, 0.2, 500);
-    this.blip(140, 0.2, 'square', 0.08, 70);
+  shortcut() {
+    this.blip(220, 0.35, 'sawtooth', 0.07, 880);
   }
   /** Landing: a soft touchdown. */
-  land() { this.blip(180, 0.25, 'triangle', 0.12, 90); }
+  land() {
+    this.blip(180, 0.25, 'triangle', 0.12, 90);
+  }
+  /** Game over: a low fall. */
+  over() {
+    this.blip(220, 0.6, 'sawtooth', 0.1, 55);
+  }
   /** Mission complete: the CORE CHARTED fanfare. */
   complete() {
     const notes = [523, 659, 784, 1047];
-    notes.forEach((pitch, step) => setTimeout(() => this.blip(pitch, 0.35, 'sine', 0.12), step * 130));
+    for (let i = 0; i < notes.length; i++) {
+      setTimeout(() => this.blip(notes[i], 0.35, 'sine', 0.12), i * 130);
+    }
   }
-  /** Game over: a low fall. */
-  over() { this.blip(220, 0.6, 'sawtooth', 0.1, 55); }
 }
